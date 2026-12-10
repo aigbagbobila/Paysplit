@@ -3,6 +3,7 @@ import type { DestinationType, RuleKind } from '@prisma/client';
 import { allocate, validateSplitRules } from '@paysplit/shared';
 import type { AllocationLine, AllocationRule, AllocationWarning } from '@paysplit/shared';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import type { PreviewRulesInput, ReplaceRulesInput, RuleDraft, ScheduleInput } from './rules.dto';
 import { nextRunAt } from './schedule';
@@ -86,6 +87,7 @@ export class RulesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async list(userId: string): Promise<RuleView[]> {
@@ -157,6 +159,13 @@ export class RulesService {
       action: 'SPLIT_RULES_UPDATED',
       entityType: 'split_rules',
       after: { count: resolved.length },
+    });
+
+    await this.notifications.notify({
+      userId,
+      type: 'RULE_CHANGED',
+      title: 'Split rules updated',
+      body: `Your next salary will be split across ${resolved.length} destination${resolved.length === 1 ? '' : 's'}.`,
     });
 
     return this.list(userId);

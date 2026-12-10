@@ -62,6 +62,7 @@ describe('TransfersService webhook reconciliation', () => {
       { postJournal } as unknown as LedgerService,
       {} as HepaidClient,
       { HEPAID_FEE_ESTIMATE_KOBO: 5_000n } as never,
+      { notify: vi.fn().mockResolvedValue(undefined) } as never,
     );
   });
 

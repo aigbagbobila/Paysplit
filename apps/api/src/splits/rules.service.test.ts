@@ -64,6 +64,7 @@ describe('RulesService', () => {
         ),
       } as unknown as PrismaService,
       { record } as unknown as AuditService,
+      { notify: vi.fn().mockResolvedValue(undefined) } as never,
     );
   });
 

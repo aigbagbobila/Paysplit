@@ -56,7 +56,13 @@ describe('PayInsService.ingestCredit', () => {
   it('creates the pay-in and posts the ledger inside one transaction', async () => {
     const result = await service.ingestCredit(baseInput);
 
-    expect(result).toEqual({ payInId: 'payin_1', duplicate: false, ignored: false });
+    expect(result).toEqual({
+      payInId: 'payin_1',
+      userId: 'user_1',
+      grossKobo: '60000000',
+      duplicate: false,
+      ignored: false,
+    });
     expect(postPayIn).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -75,7 +81,13 @@ describe('PayInsService.ingestCredit', () => {
     payInFind.mockResolvedValue({ id: 'payin_1' });
     const result = await service.ingestCredit(baseInput);
 
-    expect(result).toEqual({ payInId: 'payin_1', duplicate: true, ignored: false });
+    expect(result).toEqual({
+      payInId: 'payin_1',
+      userId: null,
+      grossKobo: null,
+      duplicate: true,
+      ignored: false,
+    });
     expect(payInCreate).not.toHaveBeenCalled();
     expect(postPayIn).not.toHaveBeenCalled();
   });
