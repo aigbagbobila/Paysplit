@@ -65,6 +65,8 @@ describe('SplitEngineService.runManual', () => {
   const createRun = vi.fn();
   const createItem = vi.fn();
   const findRules = vi.fn();
+  const findPayIn = vi.fn();
+  const updatePayIn = vi.fn();
   const updateRun = vi.fn();
   const updateItem = vi.fn();
   const getBalance = vi.fn();
@@ -79,6 +81,8 @@ describe('SplitEngineService.runManual', () => {
     findRunFirst.mockReset().mockResolvedValue(run);
     createRun.mockReset().mockResolvedValue({ id: 'run_1' });
     createItem.mockReset().mockResolvedValue({});
+    findPayIn.mockReset();
+    updatePayIn.mockReset().mockResolvedValue({});
     findRules.mockReset().mockResolvedValue([
       {
         id: 'rule_s',
@@ -125,11 +129,13 @@ describe('SplitEngineService.runManual', () => {
         },
         splitRunItem: { create: createItem, update: updateItem },
         splitRule: { findMany: findRules },
+        payIn: { findUnique: findPayIn },
         $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
           callback({
             splitRun: { create: createRun, update: updateRun },
             splitRunItem: { create: createItem, update: updateItem },
             splitRule: { findMany: findRules },
+            payIn: { update: updatePayIn },
           }),
         ),
       } as unknown as PrismaService,
@@ -195,5 +201,34 @@ describe('SplitEngineService.runManual', () => {
     await expect(service.runManual('user_1', 'idem-key-123')).rejects.toMatchObject({
       status: 400,
     });
+  });
+
+  it('creates one webhook-triggered run for a pay-in and marks it split', async () => {
+    findPayIn.mockResolvedValue({
+      id: 'payin_1',
+      userId: 'user_1',
+      grossKobo: 6_000_000n,
+    });
+
+    const result = await service.runForPayIn('payin_1');
+
+    expect(createRun).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        payInId: 'payin_1',
+        grossKobo: 6_000_000n,
+        triggeredBy: 'WEBHOOK',
+      }),
+    });
+    expect(updatePayIn).toHaveBeenCalledWith({
+      where: { id: 'payin_1' },
+      data: { status: 'SPLIT_TRIGGERED' },
+    });
+    expect(result?.id).toBe('run_1');
+  });
+
+  it('does nothing for a pay-in that does not exist', async () => {
+    findPayIn.mockResolvedValue(null);
+    await expect(service.runForPayIn('payin_missing')).resolves.toBeNull();
+    expect(createRun).not.toHaveBeenCalled();
   });
 });

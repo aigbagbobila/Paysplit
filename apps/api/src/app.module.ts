@@ -7,6 +7,8 @@ import { AuthModule } from './auth/auth.module';
 import { BanksModule } from './banks/banks.module';
 import { BeneficiariesModule } from './beneficiaries/beneficiaries.module';
 import { EnvModule } from './config/env.module';
+import { DashboardModule } from './dashboard/dashboard.module';
+import { InternalModule } from './internal/internal.module';
 import { HealthController } from './health.controller';
 import { KycModule } from './kyc/kyc.module';
 import { LedgerModule } from './ledger/ledger.module';
@@ -30,7 +32,9 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     AccountsModule,
     BeneficiariesModule,
     BanksModule,
+    DashboardModule,
     SplitsModule,
+    InternalModule,
     TransfersModule,
     KycModule,
     PayinsModule,

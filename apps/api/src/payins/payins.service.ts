@@ -26,6 +26,20 @@ export interface IngestCreditResult {
   ignored: boolean;
 }
 
+export interface PayInView {
+  id: string;
+  providerReference: string;
+  grossKobo: string;
+  providerFeeKobo: string;
+  netKobo: string;
+  senderName: string | null;
+  senderAccountLast4: string | null;
+  senderBankCode: string | null;
+  source: string;
+  status: string;
+  occurredAt: Date;
+}
+
 @Injectable()
 export class PayInsService {
   private readonly logger = new Logger(PayInsService.name);
@@ -34,6 +48,34 @@ export class PayInsService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
   ) {}
+
+  async listForUser(userId: string, limit: number): Promise<PayInView[]> {
+    const rows = await this.prisma.payIn.findMany({
+      where: { userId },
+      orderBy: { occurredAt: 'desc' },
+      take: limit,
+      select: {
+        id: true,
+        providerReference: true,
+        grossKobo: true,
+        providerFeeKobo: true,
+        netKobo: true,
+        senderName: true,
+        senderAccountLast4: true,
+        senderBankCode: true,
+        source: true,
+        status: true,
+        occurredAt: true,
+      },
+    });
+
+    return rows.map((row) => ({
+      ...row,
+      grossKobo: row.grossKobo.toString(),
+      providerFeeKobo: row.providerFeeKobo.toString(),
+      netKobo: row.netKobo.toString(),
+    }));
+  }
 
   /**
    * Called by the HePaid webhook and by the sandbox simulator. The unique

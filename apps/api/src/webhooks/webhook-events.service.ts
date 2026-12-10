@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { mapVirtualAccountCredit, PayInMappingError } from '../payins/payin.mapper';
 import { PayInsService } from '../payins/payins.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { SplitEngineService } from '../splits/engine.service';
 import { TransferMappingError } from '../transfers/transfer.mapper';
 import { TransfersService } from '../transfers/transfers.service';
 
@@ -20,6 +21,7 @@ export class WebhookEventsService {
     private readonly prisma: PrismaService,
     private readonly payIns: PayInsService,
     private readonly transfers: TransfersService,
+    private readonly engine: SplitEngineService,
   ) {}
 
   async handle(event: IncomingWebhookEvent): Promise<void> {
@@ -49,7 +51,7 @@ export class WebhookEventsService {
         await this.transfers.handleWebhook(event.type, event.data);
       } else if (event.type === 'virtual_account.credited') {
         const mapped = mapVirtualAccountCredit(event.data);
-        await this.payIns.ingestCredit({
+        const result = await this.payIns.ingestCredit({
           virtualAccountReference: mapped.virtualAccountReference,
           providerTransactionId: mapped.providerTransactionId,
           providerReference: mapped.providerReference,
@@ -63,6 +65,12 @@ export class WebhookEventsService {
           occurredAt: mapped.occurredAt,
           source: 'WEBHOOK',
         });
+
+        if (result.payInId && !result.ignored) {
+          // A failed run makes the provider retry this event; the pay-in dedupe
+          // and the run cycle key make the retry harmless.
+          await this.engine.runForPayIn(result.payInId);
+        }
       }
 
       await this.prisma.webhookEvent.update({
