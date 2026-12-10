@@ -113,7 +113,7 @@ describe('transfer journals', () => {
     const journal = initiated();
     expect(totals(journal.postings)).toEqual({ debits: 10_250_000n, credits: 10_250_000n });
     const net = netByAccount(journal.postings);
-    expect(net.get(collection)).toBe(-10_000_000n);
+    expect(net.get(collection)).toBe(10_000_000n);
     expect(net.get(PROVIDER_FEE_EXPENSE)).toBe(250_000n);
     expect(net.get(PROVIDER_BALANCE)).toBe(-10_250_000n);
   });

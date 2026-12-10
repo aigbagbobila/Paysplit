@@ -1,0 +1,34 @@
+export interface ClerkClaims {
+  /** Clerk user id (`sub`). */
+  subject: string;
+  sessionId?: string;
+}
+
+export interface TokenVerifier {
+  verify(token: string): Promise<ClerkClaims>;
+}
+
+export interface ClerkProfile {
+  email: string;
+  fullName: string | null;
+}
+
+export interface ClerkDirectory {
+  getProfile(clerkUserId: string): Promise<ClerkProfile>;
+}
+
+/** The local user attached to the request by the auth guard. */
+export interface AuthenticatedUser {
+  id: string;
+  clerkUserId: string;
+  email: string;
+  fullName: string | null;
+}
+
+export interface UserResolver {
+  findOrProvision(clerkUserId: string): Promise<AuthenticatedUser>;
+}
+
+export const TOKEN_VERIFIER = Symbol('TOKEN_VERIFIER');
+export const CLERK_DIRECTORY = Symbol('CLERK_DIRECTORY');
+export const USER_RESOLVER = Symbol('USER_RESOLVER');
