@@ -30,6 +30,12 @@ jobs:
       - name: Build shared package
         run: pnpm --filter @paysplit/shared build
 
+      - name: Generate Prisma client
+        run: pnpm --filter @paysplit/api db:generate
+        env:
+          DATABASE_URL: postgresql://paysplit:paysplit@localhost:5432/paysplit
+          DIRECT_DATABASE_URL: postgresql://paysplit:paysplit@localhost:5432/paysplit
+
       - run: pnpm typecheck
 
       - run: pnpm lint

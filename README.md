@@ -3,10 +3,10 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: Phase 6 backend (notifications, email, receipts, statements and settings).** Test mode
-only — no real money moves. The design and provider contract are in
+**Status: Phase 7 deployment readiness (Render blueprint, seed, demo script, deployment docs).**
+Test mode only — no real money moves. The design and provider contract are in
 [`docs/DESIGN.md`](docs/DESIGN.md). The Next.js app is still the Phase 0 shell (auth, KYC and
-account UI are next).
+account UI are next), so the web deployment and Playwright pass remain outstanding.
 
 ## Stack
 
@@ -33,6 +33,10 @@ apps/api          NestJS API, Prisma schema + migrations
 apps/web          Next.js front end (landing shell in Phase 0)
 packages/shared   Money, split allocation, state machines (used by API, workers, tests)
 docs/DESIGN.md    Provider contract, ERD, ledger, algorithm, plan
+docs/DEPLOYMENT.md  Neon + Render + Vercel deployment runbook
+docs/DEMO.md      Seeded demo and sandbox walkthrough
+render.yaml       Render web + cron blueprint
+scripts/          demo.sh, tick.sh
 ```
 
 ## Auth and KYC (Phase 1)
@@ -220,6 +224,7 @@ pnpm install
 pnpm --filter @paysplit/shared build
 pnpm db:generate              # prisma client
 pnpm db:migrate               # creates schema + ledger triggers
+pnpm db:seed                  # optional demo user, rules, wallets and credit
 ```
 
 Run:
@@ -239,7 +244,19 @@ pnpm dev:web                  # http://localhost:3000
 | `pnpm build` | Build shared, API and web |
 | `pnpm db:generate` | Prisma client |
 | `pnpm db:migrate` | Apply migrations |
+| `pnpm db:seed` | Idempotent demo data (user, wallets, rules, schedule, ₦600,000 credit) |
 | `pnpm --filter @paysplit/api db:validate` | Validate the Prisma schema |
+
+## Deployment and demo
+
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Neon, Render (`render.yaml`), Vercel, secrets,
+  migrations, HePaid webhook setup, cron for `/internal/tick`, smoke checks and rollback.
+- [`docs/DEMO.md`](docs/DEMO.md) — seeded walkthrough, real Monnify simulator flow and curl calls.
+- `scripts/demo.sh` and `scripts/tick.sh` — runnable helpers for a local demo and a cron tick.
+
+The API honours Render's `PORT`, binds `0.0.0.0`, and runs `prisma migrate deploy` (through
+`DIRECT_DATABASE_URL`) before starting. The blueprint schedules a five-minute tick; missing a tick
+is safe because the scheduler catches up from `nextRunAt`.
 
 ## Environment variables (names only)
 
@@ -289,11 +306,15 @@ generated SQL: 18 tables, 15 enums, zero column/type differences.
 Integration tests against a real Postgres (ledger triggers, row locking, concurrency) and
 Playwright flows arrive with Phases 1–5.
 
-## Known limitations (Phase 6)
+## Known limitations (Phase 7)
 
 - **No database has been migrated yet.** `prisma validate` and the offline schema/migration
-  comparison pass, but no Postgres was available, so the migrations have not been applied and the
-  ledger triggers, KYC queries and user provisioning have not been exercised against a real DB.
+  comparison pass, but no Postgres was available, so the migrations have not been applied, the
+  seed has never run and the ledger triggers, KYC queries and user provisioning have not been
+  exercised against a real DB.
+- **The deployment has not been executed.** `render.yaml` and `docs/DEPLOYMENT.md` are written but
+  no Render/Neon deployment, webhook tunnel or external cron has been exercised.
+- **No Playwright pass.** The E2E suite depends on `apps/web`, which still cannot be installed.
 - **`apps/web` is uninstalled and unbuilt.** Clerk's Next.js SDK, TanStack Query and the KYC
   form depend on it; the web install did not fit on the development machine's drive.
 - **No PDF receipts.** Receipts are JSON and statements are CSV; PDF generation was deliberately

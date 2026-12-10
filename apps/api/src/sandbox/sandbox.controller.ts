@@ -18,6 +18,7 @@ import { ENV } from '../config/env.module';
 import type { Env } from '../config/env';
 import { AccountsService } from '../accounts/accounts.service';
 import { PayInsService } from '../payins/payins.service';
+import { SplitEngineService } from '../splits/engine.service';
 
 const simulateSchema = z.object({
   grossKobo: z
@@ -38,6 +39,7 @@ export class SandboxController {
     @Inject(ENV) private readonly env: Env,
     private readonly accounts: AccountsService,
     private readonly payIns: PayInsService,
+    private readonly engine: SplitEngineService,
   ) {}
 
   @Post('pay-ins/simulate')
@@ -87,6 +89,11 @@ export class SandboxController {
       occurredAt: new Date(),
       source: 'SANDBOX_SIM',
     });
+
+    if (result.payInId && !result.ignored && !result.duplicate) {
+      // Same automation as a real webhook, so the demo behaves like production.
+      await this.engine.runForPayIn(result.payInId);
+    }
 
     return { simulated: true, providerFundsMoved: false, ...result };
   }

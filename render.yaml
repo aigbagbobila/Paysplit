@@ -1,0 +1,75 @@
+# Render blueprint for the PaySplit API. The web app is deployed separately
+# (Vercel) once apps/web is installed; see docs/DEPLOYMENT.md.
+services:
+  - type: web
+    name: paysplit-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @paysplit/shared build && pnpm --filter @paysplit/api build
+    startCommand: pnpm --filter @paysplit/api db:deploy && node apps/api/dist/main.js
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: WEB_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_DATABASE_URL
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_JWKS_URL
+        sync: false
+      - key: CLERK_AUTHORIZED_PARTIES
+        sync: false
+      - key: HEPAID_BASE_URL
+        value: https://hepaid-be-dev-14573850302.europe-west1.run.app/v1
+      - key: HEPAID_SECRET_KEY
+        sync: false
+      - key: HEPAID_WEBHOOK_SECRET
+        sync: false
+      - key: HEPAID_FEE_ESTIMATE_KOBO
+        sync: false
+      - key: DOJAH_BASE_URL
+        value: https://sandbox.dojah.io
+      - key: DOJAH_APP_ID
+        sync: false
+      - key: DOJAH_SECRET_KEY
+        sync: false
+      - key: DOJAH_MATCH_THRESHOLD
+        value: "80"
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: INTERNAL_TICK_SECRET
+        sync: false
+      - key: ENABLE_SANDBOX_SIMULATION
+        value: "false"
+
+  - type: cron
+    name: paysplit-tick
+    runtime: node
+    schedule: "*/5 * * * *"
+    buildCommand: ""
+    startCommand: curl -fsS -X POST -H "x-internal-tick-secret: $INTERNAL_TICK_SECRET" "$API_PUBLIC_URL/internal/tick"
+    envVars:
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: INTERNAL_TICK_SECRET
+        sync: false
