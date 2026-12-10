@@ -1,0 +1,100 @@
+import { z } from 'zod';
+
+/**
+ * Env is validated once at boot and the process refuses to start on a bad
+ * value. Error messages name the variable, never echo the secret.
+ */
+const kobo = z
+  .coerce
+  .bigint({ invalid_type_error: 'must be whole kobo' })
+  .refine((value) => value >= 0n, 'must be non-negative');
+
+const booleanFlag = z
+  .enum(['true', 'false'])
+  .transform((value) => value === 'true');
+
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+
+    API_PORT: z.coerce.number().int().min(1).max(65_535).default(3001),
+    API_PUBLIC_URL: z.string().url().default('http://localhost:3001'),
+    WEB_ORIGIN: z.string().url(),
+
+    DATABASE_URL: z.string().url().startsWith('postgres', 'must be a postgres URL'),
+    DIRECT_DATABASE_URL: z.string().url().startsWith('postgres', 'must be a postgres URL').optional(),
+
+    CLERK_SECRET_KEY: z.string().min(10),
+    CLERK_JWKS_URL: z.string().url(),
+
+    HEPAID_BASE_URL: z.string().url(),
+    HEPAID_SECRET_KEY: z
+      .string()
+      .startsWith('hp_test_', 'test mode only: use an hp_test_ key'),
+    HEPAID_WEBHOOK_SECRET: z.string().startsWith('whsec_'),
+    HEPAID_FEE_ESTIMATE_KOBO: kobo.default(5_000n),
+
+    DOJAH_BASE_URL: z.string().url(),
+    DOJAH_APP_ID: z.string().min(1),
+    DOJAH_SECRET_KEY: z.string().min(1),
+
+    SMTP_HOST: z.string().min(1),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(587),
+    SMTP_USER: z.string().min(1),
+    SMTP_PASS: z.string().min(1),
+    SMTP_FROM: z.string().min(3),
+
+    INTERNAL_TICK_SECRET: z.string().min(16),
+    ENABLE_SANDBOX_SIMULATION: booleanFlag.default('false'),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'production' && env.ENABLE_SANDBOX_SIMULATION) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ENABLE_SANDBOX_SIMULATION'],
+        message: 'must be false in production',
+      });
+    }
+    if (env.NODE_ENV === 'production' && env.HEPAID_BASE_URL.includes('-dev-')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['HEPAID_BASE_URL'],
+        message: 'production must not point at the development provider URL',
+      });
+    }
+    if (env.NODE_ENV === 'production' && !env.DIRECT_DATABASE_URL) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['DIRECT_DATABASE_URL'],
+        message: 'required in production for migrations and the job queue',
+      });
+    }
+  });
+
+export type Env = z.infer<typeof envSchema>;
+
+export interface EnvIssue {
+  path: string;
+  message: string;
+}
+
+export class EnvValidationError extends Error {
+  constructor(readonly issues: EnvIssue[]) {
+    super(`Invalid environment: ${issues.map((i) => i.path).join(', ')}`);
+    this.name = 'EnvValidationError';
+  }
+}
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Readonly<Env> {
+  const parsed = envSchema.safeParse(source);
+  if (!parsed.success) {
+    // Only paths and messages — parsed values are never included.
+    const issues = parsed.error.issues.map((issue) => ({
+      path: issue.path.join('.') || '(root)',
+      message: issue.message,
+    }));
+    throw new EnvValidationError(issues);
+  }
+  return Object.freeze(parsed.data);
+}

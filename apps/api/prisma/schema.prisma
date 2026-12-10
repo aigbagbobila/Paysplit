@@ -1,0 +1,469 @@
+// PaySplit data model.
+// Money is always BIGINT minor units (kobo) + explicit currency.
+// Ledger rows are append-only; the ledger invariants live in the SQL migration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum KycStatus {
+  NOT_STARTED
+  PENDING
+  VERIFIED
+  FAILED
+}
+
+enum CollectionAccountStatus {
+  PENDING
+  ACTIVE
+  FAILED
+  DEALLOCATED
+}
+
+enum BeneficiaryStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum RuleKind {
+  FIXED
+  PERCENT
+}
+
+enum DestinationType {
+  BENEFICIARY
+  SAVINGS
+}
+
+enum PayInSource {
+  WEBHOOK
+  POLL
+  SANDBOX_SIM
+}
+
+enum PayInStatus {
+  RECEIVED
+  SPLIT_TRIGGERED
+  IGNORED
+}
+
+enum SplitRunStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  PARTIALLY_COMPLETED
+  FAILED
+}
+
+enum SplitRunItemStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  SKIPPED
+  REVERSED
+}
+
+enum TriggeredBy {
+  WEBHOOK
+  MANUAL
+  SANDBOX
+}
+
+enum TransferStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  REVERSED
+}
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  EXPENSE
+  EQUITY
+}
+
+enum LedgerOwnerType {
+  PLATFORM
+  USER
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
+}
+
+model User {
+  id               String    @id @default(uuid()) @db.Uuid
+  clerkUserId      String    @unique @map("clerk_user_id")
+  email            String    @unique
+  fullName         String?   @map("full_name")
+  phone            String?
+  onboardingStatus String    @default("PENDING") @map("onboarding_status")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  kyc                    KycVerification?
+  collectionAccount      CollectionAccount?
+  savingsWallets         SavingsWallet[]
+  beneficiaries          Beneficiary[]
+  splitRules             SplitRule[]
+  paySchedule            PaySchedule?
+  payIns                 PayIn[]
+  splitRuns              SplitRun[]
+  transfers              Transfer[]
+  notifications          Notification[]
+  notificationPreference NotificationPreference?
+  auditLogs              AuditLog[]
+
+  @@map("users")
+}
+
+model KycVerification {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @unique @map("user_id") @db.Uuid
+  provider          String    @default("dojah")
+  providerReference String    @unique @map("provider_reference")
+  idType            String    @map("id_type")
+  idLast4           String    @db.Char(4) @map("id_last4")
+  status            KycStatus @default(NOT_STARTED)
+  selfieMatchScore  Decimal?  @map("selfie_match_score") @db.Decimal(5, 2)
+  failureReason     String?   @map("failure_reason")
+  submittedAt       DateTime? @map("submitted_at") @db.Timestamptz(3)
+  decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("kyc_verifications")
+}
+
+model CollectionAccount {
+  id                String                 @id @default(uuid()) @db.Uuid
+  userId            String                 @unique @map("user_id") @db.Uuid
+  provider          String                 @default("hepaid")
+  providerReference String                 @unique @map("provider_reference")
+  accountName       String                 @map("account_name")
+  bankName          String                 @map("bank_name")
+  bankCode          String                 @map("bank_code")
+  accountNumber     String                 @map("account_number")
+  status            CollectionAccountStatus @default(PENDING)
+  provisionedAt     DateTime?              @map("provisioned_at") @db.Timestamptz(3)
+  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payIns PayIn[]
+
+  @@map("collection_accounts")
+}
+
+model SavingsWallet {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  name            String
+  ledgerAccountId String    @unique @map("ledger_account_id") @db.Uuid
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerAccount LedgerAccount @relation(fields: [ledgerAccountId], references: [id])
+  splitRules    SplitRule[]
+  splitRunItems SplitRunItem[]
+
+  @@index([userId])
+  @@map("savings_wallets")
+}
+
+model Beneficiary {
+  id                  String            @id @default(uuid()) @db.Uuid
+  userId              String            @map("user_id") @db.Uuid
+  label               String
+  bankCode            String            @map("bank_code")
+  bankName            String            @map("bank_name")
+  accountNumber       String            @map("account_number")
+  resolvedAccountName String            @map("resolved_account_name")
+  resolutionAt        DateTime?         @map("resolution_at") @db.Timestamptz(3)
+  status              BeneficiaryStatus @default(ACTIVE)
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  splitRules    SplitRule[]
+  splitRunItems SplitRunItem[]
+
+  @@unique([userId, bankCode, accountNumber])
+  @@map("beneficiaries")
+}
+
+model SplitRule {
+  id              String          @id @default(uuid()) @db.Uuid
+  userId          String          @map("user_id") @db.Uuid
+  kind            RuleKind
+  fixedAmountKobo BigInt?         @map("fixed_amount_kobo")
+  percentBps      Int?            @map("percent_bps")
+  destinationType DestinationType @map("destination_type")
+  beneficiaryId   String?         @map("beneficiary_id") @db.Uuid
+  savingsWalletId String?         @map("savings_wallet_id") @db.Uuid
+  priority        Int
+  enabled         Boolean         @default(true)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  beneficiary   Beneficiary?   @relation(fields: [beneficiaryId], references: [id], onDelete: SetNull)
+  savingsWallet SavingsWallet? @relation(fields: [savingsWalletId], references: [id], onDelete: SetNull)
+  splitRunItems SplitRunItem[]
+
+  @@unique([userId, priority])
+  @@index([userId, enabled])
+  @@map("split_rules")
+}
+
+model PaySchedule {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @unique @map("user_id") @db.Uuid
+  dayOfMonth  Int      @map("day_of_month")
+  enabled     Boolean  @default(true)
+  nextRunAt   DateTime @map("next_run_at") @db.Timestamptz(3)
+  timezone    String   @default("Africa/Lagos")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  splitRuns SplitRun[]
+
+  @@index([enabled, nextRunAt])
+  @@map("pay_schedules")
+}
+
+model PayIn {
+  id                    String        @id @default(uuid()) @db.Uuid
+  userId                String        @map("user_id") @db.Uuid
+  collectionAccountId   String        @map("collection_account_id") @db.Uuid
+  providerTransactionId String        @unique @map("provider_transaction_id")
+  providerReference     String        @map("provider_reference")
+  grossKobo             BigInt        @map("gross_kobo")
+  providerFeeKobo       BigInt        @default(0) @map("provider_fee_kobo")
+  netKobo               BigInt        @map("net_kobo")
+  senderName            String?       @map("sender_name")
+  senderAccountLast4    String?       @db.Char(4) @map("sender_account_last4")
+  senderBankCode        String?       @map("sender_bank_code")
+  source                PayInSource
+  status                PayInStatus   @default(RECEIVED)
+  occurredAt            DateTime      @map("occurred_at") @db.Timestamptz(3)
+  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collectionAccount CollectionAccount @relation(fields: [collectionAccountId], references: [id])
+  splitRun          SplitRun?
+
+  @@index([userId, occurredAt])
+  @@map("pay_ins")
+}
+
+model SplitRun {
+  id             String         @id @default(uuid()) @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  scheduleId     String?        @map("schedule_id") @db.Uuid
+  payInId        String?        @unique @map("pay_in_id") @db.Uuid
+  cycleKey       String         @unique @map("cycle_key")
+  status         SplitRunStatus @default(PENDING)
+  grossKobo      BigInt         @map("gross_kobo")
+  netKobo        BigInt         @map("net_kobo")
+  allocatedKobo  BigInt         @default(0) @map("allocated_kobo")
+  remainderKobo  BigInt         @default(0) @map("remainder_kobo")
+  triggeredBy    TriggeredBy    @map("triggered_by")
+  idempotencyKey String?        @map("idempotency_key")
+  startedAt      DateTime?      @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?      @map("finished_at") @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schedule  PaySchedule?   @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  payIn     PayIn?         @relation(fields: [payInId], references: [id])
+  items     SplitRunItem[]
+
+  @@index([userId, createdAt])
+  @@map("split_runs")
+}
+
+model SplitRunItem {
+  id              String             @id @default(uuid()) @db.Uuid
+  splitRunId      String             @map("split_run_id") @db.Uuid
+  ruleId          String             @map("rule_id") @db.Uuid
+  destinationType DestinationType    @map("destination_type")
+  beneficiaryId   String?            @map("beneficiary_id") @db.Uuid
+  savingsWalletId String?            @map("savings_wallet_id") @db.Uuid
+  priority        Int
+  requestedKobo   BigInt             @map("requested_kobo")
+  amountKobo      BigInt             @map("amount_kobo")
+  status          SplitRunItemStatus @default(PENDING)
+  skipReason      String?            @map("skip_reason")
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  splitRun      SplitRun       @relation(fields: [splitRunId], references: [id], onDelete: Cascade)
+  rule          SplitRule      @relation(fields: [ruleId], references: [id])
+  beneficiary   Beneficiary?   @relation(fields: [beneficiaryId], references: [id], onDelete: SetNull)
+  savingsWallet SavingsWallet? @relation(fields: [savingsWalletId], references: [id], onDelete: SetNull)
+  transfer      Transfer?
+
+  @@unique([splitRunId, ruleId])
+  @@index([splitRunId, status])
+  @@map("split_run_items")
+}
+
+model Transfer {
+  id                 String         @id @default(uuid()) @db.Uuid
+  userId             String         @map("user_id") @db.Uuid
+  splitRunItemId     String         @unique @map("split_run_item_id") @db.Uuid
+  provider           String         @default("hepaid")
+  providerReference  String         @unique @map("provider_reference")
+  idempotencyKey     String         @unique @map("idempotency_key")
+  amountKobo         BigInt         @map("amount_kobo")
+  feeKobo            BigInt         @default(0) @map("fee_kobo")
+  currency           String         @default("NGN") @db.Char(3)
+  status             TransferStatus @default(PENDING)
+  attempts           Int            @default(0)
+  nextRetryAt        DateTime?      @map("next_retry_at") @db.Timestamptz(3)
+  providerTransferId String?        @map("provider_transfer_id")
+  failureReason      String?        @map("failure_reason")
+  rawStatus          String?        @map("raw_status")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  splitRunItem SplitRunItem @relation(fields: [splitRunItemId], references: [id])
+
+  @@index([status, nextRetryAt])
+  @@map("transfers")
+}
+
+model LedgerAccount {
+  id        String            @id @default(uuid()) @db.Uuid
+  code      String            @unique
+  ownerType LedgerOwnerType   @map("owner_type")
+  ownerId   String?           @map("owner_id") @db.Uuid
+  type      LedgerAccountType
+  currency  String            @default("NGN") @db.Char(3)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  savingsWallet SavingsWallet?
+  lines         LedgerLine[]
+
+  @@index([ownerType, ownerId])
+  @@map("ledger_accounts")
+}
+
+model JournalEntry {
+  id         String    @id @default(uuid()) @db.Uuid
+  kind       String
+  reference  String    @unique
+  occurredAt DateTime  @map("occurred_at") @db.Timestamptz(3)
+  metadata   Json?
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lines LedgerLine[]
+
+  @@index([occurredAt])
+  @@map("journal_entries")
+}
+
+model LedgerLine {
+  id             String          @id @default(uuid()) @db.Uuid
+  journalEntryId String          @map("journal_entry_id") @db.Uuid
+  accountId      String          @map("account_id") @db.Uuid
+  direction      LedgerDirection
+  amountKobo     BigInt          @map("amount_kobo")
+  currency       String          @default("NGN") @db.Char(3)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  journalEntry JournalEntry  @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  account      LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([journalEntryId])
+  @@index([accountId, createdAt])
+  @@map("ledger_lines")
+}
+
+model WebhookEvent {
+  id                String        @id @default(uuid()) @db.Uuid
+  provider          String
+  providerEventId   String        @unique @map("provider_event_id")
+  type              String
+  payload           Json
+  signatureVerified Boolean       @map("signature_verified")
+  status            WebhookStatus @default(RECEIVED)
+  receivedAt        DateTime      @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt       DateTime?     @map("processed_at") @db.Timestamptz(3)
+
+  @@index([type, receivedAt])
+  @@map("webhook_events")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String
+  title     String
+  body      String
+  metadata  Json?
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  userId          String   @id @map("user_id") @db.Uuid
+  splitCompleted  Boolean  @default(true) @map("split_completed")
+  transferFailed  Boolean  @default(true) @map("transfer_failed")
+  kycResult       Boolean  @default(true) @map("kyc_result")
+  payInReceived   Boolean  @default(true) @map("pay_in_received")
+  ruleChanged     Boolean  @default(true) @map("rule_changed")
+  emailEnabled    Boolean  @default(true) @map("email_enabled")
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  actorType  String   @map("actor_type")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  before     Json?
+  after      Json?
+  ipHash     String?  @map("ip_hash")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}

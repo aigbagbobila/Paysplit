@@ -1,0 +1,74 @@
+import 'reflect-metadata';
+import { Logger, ValidationPipe } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import helmet from 'helmet';
+import { AppModule } from './app.module';
+import { EnvValidationError, loadEnv, type Env } from './config/env';
+
+function loadEnvOrExit(logger: Logger): Env | null {
+  try {
+    return loadEnv();
+  } catch (error) {
+    if (error instanceof EnvValidationError) {
+      for (const issue of error.issues) {
+        logger.error(`${issue.path}: ${issue.message}`);
+      }
+    } else {
+      logger.error('Failed to load environment');
+    }
+    process.exitCode = 1;
+    return null;
+  }
+}
+
+async function bootstrap(): Promise<void> {
+  const logger = new Logger('Bootstrap');
+  const env = loadEnvOrExit(logger);
+  if (!env) return;
+
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'none'"],
+          scriptSrc: ["'self'", "'unsafe-inline'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'"],
+          frameAncestors: ["'none'"],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+    }),
+  );
+
+  app.enableCors({
+    origin: [env.WEB_ORIGIN],
+    credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+  });
+
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+  app.enableShutdownHooks();
+
+  const document = SwaggerModule.createDocument(
+    app,
+    new DocumentBuilder()
+      .setTitle('PaySplit API')
+      .setDescription('Salary splitting, ledger and payouts. Test mode only.')
+      .setVersion('0.1.0')
+      .addBearerAuth()
+      .build(),
+  );
+  SwaggerModule.setup('docs', app, document);
+
+  await app.listen(env.API_PORT);
+  logger.log(`API listening on port ${env.API_PORT} (${env.NODE_ENV})`);
+}
+
+void bootstrap();
