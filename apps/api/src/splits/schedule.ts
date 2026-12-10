@@ -18,3 +18,4 @@ export function nextRunAt(dayOfMonth: number, now: Date): Date {
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, dayOfMonth, SCHEDULE_HOUR_UTC, 0, 0, 0),
   );
 }
+

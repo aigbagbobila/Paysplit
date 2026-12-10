@@ -3,9 +3,10 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: Phase 4 backend (split engine and HePaid payouts).** Test mode only — no real money
-moves. The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md). The Next.js
-app is still the Phase 0 shell (auth, KYC and account UI are next).
+**Status: Phase 5 backend (automatic splits, scheduled catch-up, dashboard/history).** Test mode
+only — no real money moves. The design and provider contract are in
+[`docs/DESIGN.md`](docs/DESIGN.md). The Next.js app is still the Phase 0 shell (auth, KYC and
+account UI are next).
 
 ## Stack
 
@@ -154,6 +155,33 @@ retry cannot double-pay. Results apply through the shared transfer state machine
 illegal or out-of-order transitions are ignored. Run status is recomputed from its items
 (`COMPLETED`, `PARTIALLY_COMPLETED`, `FAILED`, or still `PROCESSING`).
 
+## Automation and overview (Phase 5)
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /internal/tick` | Run due schedules; `x-internal-tick-secret` header |
+| `GET /dashboard` | Collection balance, savings total, next run, recent pay-ins/runs |
+| `GET /pay-ins` | Recent salary credits (`?limit=1–50`) |
+| `GET /transfers/:id` | Transfer detail with recipient and run |
+
+When a `virtual_account.credited` webhook is ingested, the engine immediately plans and executes a
+run with cycle key `payin:<payInId>`, gross equal to the pay-in, and marks the pay-in
+`SPLIT_TRIGGERED`. Retries are harmless: the pay-in is deduplicated by provider transaction id and
+the run by its cycle key. If the user has no rules or no balance the automatic run is skipped and
+the pay-in stays in the collection account; a provider or database error fails the webhook so
+HePaid retries it. Transfers run inline, so a slow provider uses part of the 10-second webhook
+budget.
+
+`POST /internal/tick` is public but requires the shared `INTERNAL_TICK_SECRET` compared in
+constant time. Each tick finds enabled schedules whose `nextRunAt` is due (up to 25), runs one
+split per schedule for the latest due cycle, then moves `nextRunAt` to the next occurrence after
+now. Missing several months therefore catches up with a single run instead of replaying every
+missed month. The tick is designed for an external cron; no pg-boss worker is installed.
+
+`GET /dashboard` composes the collection account (masked number), summed savings balances, the
+schedule, the five latest runs and five latest pay-ins. History and detail endpoints scope every
+query by the authenticated user.
+
 ## Prerequisites
 
 - Node.js >= 22
@@ -221,13 +249,14 @@ Current suite:
 
 - `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
   priority shortfall, provider minimum, 500-case property test), state machines.
-- `api` — 99 tests across 19 files: ledger postings and pay-in journal balance, HePaid webhook
+- `api` — 104 tests across 20 files: ledger postings and pay-in journal balance, HePaid webhook
   HMAC (tampering, wrong secret, stale timestamp), credit-event mapping, pay-in idempotency,
   collection-account gating and duplicate recovery, savings archive rules, beneficiary name
   enquiry/duplicate/archive rules, rule ownership and shared-allocation validation, preview
   amounts and masking, schedule next-run math, split-run planning and idempotency, transfer
-  mapping, failure/reversal journals and run aggregation, env validation, Clerk guard and profile
-  mapping, Dojah client, KYC decisions/PII minimisation, disbursement gate.
+  mapping, failure/reversal journals and run aggregation, automatic pay-in runs, scheduler
+  catch-up and advancement, env validation, Clerk guard and profile mapping, Dojah client, KYC
+  decisions/PII minimisation, disbursement gate.
 
 `prisma validate` passes, and the hand-written init migration was compared against Prisma's
 generated SQL: 18 tables, 15 enums, zero column/type differences.
@@ -235,7 +264,7 @@ generated SQL: 18 tables, 15 enums, zero column/type differences.
 Integration tests against a real Postgres (ledger triggers, row locking, concurrency) and
 Playwright flows arrive with Phases 1–5.
 
-## Known limitations (Phase 4)
+## Known limitations (Phase 5)
 
 - **No database has been migrated yet.** `prisma validate` and the offline schema/migration
   comparison pass, but no Postgres was available, so the migrations have not been applied and the
@@ -254,13 +283,16 @@ Playwright flows arrive with Phases 1–5.
   needs shared storage.
 - Figma screens were not supplied, so `apps/web` uses baseline shadcn-compatible tokens in
   `app/globals.css`. Swapping them is a single-file change.
-- **Split runs are manual.** A pay-in webhook records the credit but does not start a run yet;
-  the user or demo triggers `POST /splits/run`. Automatic split-after-pay-in is Phase 5.
+- **Webhook work is synchronous.** The credit webhook performs transfers inline; a slow provider
+  can push the response past HePaid's 10-second expectation even though the event is deduplicated.
+- **No missed-pay-in poller.** `listCredits` exists but nothing schedules it, so a webhook that is
+  never delivered leaves the credit unrecorded until recovered manually.
 - **Transfer fee is an estimate.** The initiation journal uses `HEPAID_FEE_ESTIMATE_KOBO`; the
   provider's actual fee is logged when it differs but not reconciled, so the platform fee float
   can drift.
 - **No retry worker.** An unknown provider outcome stays `PROCESSING` with `nextRetryAt` set;
-  `POST /transfers/:id/refresh` reconciles it manually. pg-boss scheduling is not installed.
+  `POST /transfers/:id/refresh` reconciles it manually. The tick only handles schedules, and
+  pg-boss is not installed.
 - **The per-user run lock is in-process.** Multiple API instances could plan concurrently; the
   database's negative-balance trigger is the only cross-instance protection.
 - Bank list and name enquiry are written against HePaid but have never been called with real

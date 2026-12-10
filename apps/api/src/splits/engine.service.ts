@@ -14,6 +14,13 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { TransfersService } from '../transfers/transfers.service';
 
+interface RunPlan {
+  triggeredBy: 'MANUAL' | 'WEBHOOK' | 'SANDBOX';
+  grossKobo?: bigint;
+  payInId?: string;
+  scheduleId?: string;
+}
+
 const runInclude = {
   items: {
     orderBy: { priority: 'asc' as const },
@@ -88,24 +95,54 @@ export class SplitEngineService {
     const cycleKey = `manual:${userId}:${createHash('sha256')
       .update(idempotencyKey)
       .digest('hex')}`;
+    return this.runWithKey(userId, cycleKey, idempotencyKey, { triggeredBy: 'MANUAL' });
+  }
 
-    const existing = await this.prisma.splitRun.findUnique({ where: { cycleKey } });
-    if (existing) {
-      await this.executePending(existing.id, userId);
-      return this.getRun(userId, existing.id);
-    }
-
-    const runId = await this.withLock(userId, async () => {
-      const raced = await this.prisma.splitRun.findUnique({ where: { cycleKey } });
-      if (raced) {
-        await this.executePending(raced.id, userId);
-        return raced.id;
-      }
-      return this.createRun(userId, cycleKey, idempotencyKey);
+  /**
+   * Called right after a pay-in is recorded. One pay-in can only ever create
+   * one run (`cycleKey = payin:<id>`), including across webhook retries.
+   */
+  async runForPayIn(payInId: string): Promise<SplitRunView | null> {
+    const payIn = await this.prisma.payIn.findUnique({
+      where: { id: payInId },
+      select: { id: true, userId: true, grossKobo: true },
     });
+    if (!payIn) return null;
 
-    await this.executePending(runId, userId);
-    return this.getRun(userId, runId);
+    try {
+      return await this.runWithKey(payIn.userId, `payin:${payIn.id}`, null, {
+        triggeredBy: 'WEBHOOK',
+        grossKobo: payIn.grossKobo,
+        payInId: payIn.id,
+      });
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        this.logger.warn('Automatic split skipped; the pay-in stays unsplit');
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async runScheduled(
+    userId: string,
+    scheduleId: string,
+    occurrence: Date,
+  ): Promise<SplitRunView | null> {
+    try {
+      return await this.runWithKey(
+        userId,
+        `schedule:${scheduleId}:${occurrence.toISOString()}`,
+        null,
+        { triggeredBy: 'MANUAL', scheduleId },
+      );
+    } catch (error) {
+      if (error instanceof BadRequestException) {
+        this.logger.warn('Scheduled split skipped; no balance or no rules');
+        return null;
+      }
+      throw error;
+    }
   }
 
   async getRun(userId: string, runId: string): Promise<SplitRunView> {
@@ -127,10 +164,33 @@ export class SplitEngineService {
     return runs.map((run) => this.toView(run));
   }
 
+  private async runWithKey(
+    userId: string,
+    cycleKey: string,
+    idempotencyKey: string | null,
+    plan: RunPlan,
+  ): Promise<SplitRunView> {
+    const existing = await this.prisma.splitRun.findUnique({ where: { cycleKey } });
+    if (existing) {
+      await this.executePending(existing.id, userId);
+      return this.getRun(userId, existing.id);
+    }
+
+    const runId = await this.withLock(userId, async () => {
+      const raced = await this.prisma.splitRun.findUnique({ where: { cycleKey } });
+      if (raced) return raced.id;
+      return this.createRun(userId, cycleKey, idempotencyKey, plan);
+    });
+
+    await this.executePending(runId, userId);
+    return this.getRun(userId, runId);
+  }
+
   private async createRun(
     userId: string,
     cycleKey: string,
-    idempotencyKey: string,
+    idempotencyKey: string | null,
+    plan: RunPlan,
   ): Promise<string> {
     return this.prisma.$transaction(
       async (tx) => {
@@ -138,7 +198,8 @@ export class SplitEngineService {
           tx,
           collectionAccountCode(userId),
         );
-        if (balance < MIN_TRANSFER_KOBO) {
+        const grossKobo = plan.grossKobo ?? balance;
+        if (balance < MIN_TRANSFER_KOBO || grossKobo < MIN_TRANSFER_KOBO) {
           throw new BadRequestException({
             code: 'NO_BALANCE',
             message: 'There is no collection balance to split.',
@@ -207,7 +268,7 @@ export class SplitEngineService {
 
         let allocation;
         try {
-          allocation = allocate(balance, allocationRules, balance);
+          allocation = allocate(grossKobo, allocationRules, balance);
         } catch {
           throw new BadRequestException({
             code: 'INVALID_RULES',
@@ -220,16 +281,25 @@ export class SplitEngineService {
           data: {
             userId,
             cycleKey,
-            grossKobo: balance,
-            netKobo: balance,
+            payInId: plan.payInId ?? null,
+            scheduleId: plan.scheduleId ?? null,
+            grossKobo,
+            netKobo: grossKobo,
             allocatedKobo: allocation.allocatedKobo,
             remainderKobo: allocation.remainderKobo,
-            triggeredBy: 'MANUAL',
-            idempotencyKey: idempotencyKey.slice(0, 255),
+            triggeredBy: plan.triggeredBy,
+            idempotencyKey: idempotencyKey ? idempotencyKey.slice(0, 255) : null,
             status: 'PROCESSING',
             startedAt: new Date(),
           },
         });
+
+        if (plan.payInId) {
+          await tx.payIn.update({
+            where: { id: plan.payInId },
+            data: { status: 'SPLIT_TRIGGERED' },
+          });
+        }
 
         for (const line of allocation.lines) {
           const rule = ruleById.get(line.ruleId);

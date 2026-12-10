@@ -30,6 +30,17 @@ export interface TransferView {
   updatedAt: Date;
 }
 
+export interface TransferDetailView extends TransferView {
+  splitRunId: string | null;
+  beneficiary: {
+    id: string;
+    label: string;
+    bankName: string;
+    maskedAccountNumber: string;
+    resolvedAccountName: string;
+  } | null;
+}
+
 export interface InitiateTransferInput {
   userId: string;
   splitRunId: string;
@@ -164,6 +175,43 @@ export class TransfersService {
       rawStatus: event.rawStatus,
       failureReason: event.failureReason,
     });
+  }
+
+  async getForUser(userId: string, transferId: string): Promise<TransferDetailView> {
+    const row = await this.prisma.transfer.findFirst({
+      where: { id: transferId, userId },
+      include: {
+        splitRunItem: {
+          select: {
+            splitRunId: true,
+            beneficiary: {
+              select: {
+                id: true,
+                label: true,
+                bankName: true,
+                accountNumber: true,
+                resolvedAccountName: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!row) throw new NotFoundException('Transfer not found');
+
+    return {
+      ...this.toView(row),
+      splitRunId: row.splitRunItem.splitRunId,
+      beneficiary: row.splitRunItem.beneficiary
+        ? {
+            id: row.splitRunItem.beneficiary.id,
+            label: row.splitRunItem.beneficiary.label,
+            bankName: row.splitRunItem.beneficiary.bankName,
+            maskedAccountNumber: `••••••${row.splitRunItem.beneficiary.accountNumber.slice(-4)}`,
+            resolvedAccountName: row.splitRunItem.beneficiary.resolvedAccountName,
+          }
+        : null,
+    };
   }
 
   async refreshForUser(userId: string, transferId: string): Promise<TransferView> {
