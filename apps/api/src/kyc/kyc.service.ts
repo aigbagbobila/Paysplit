@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { KycStatus } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOJAH_CLIENT, DojahError } from './dojah.client';
@@ -31,6 +32,7 @@ export class KycService {
     private readonly prisma: PrismaService,
     @Inject(DOJAH_CLIENT) private readonly dojah: DojahClient,
     private readonly audit: AuditService,
+    private readonly accounts: AccountsService,
   ) {}
 
   async getStatus(userId: string): Promise<KycSummary> {
@@ -123,6 +125,20 @@ export class KycService {
       entityId: updated.id,
       after: { status, idType: input.idType, provider: 'dojah' },
     });
+
+    if (status === 'VERIFIED') {
+      // The BVN/NIN is still in memory here, so the HePaid account can be
+      // reserved now without ever persisting the identity number. Failure is
+      // non-fatal: the user can retry from the accounts screen.
+      try {
+        await this.accounts.provision(userId, {
+          idType: input.idType,
+          idNumber: input.idNumber,
+        });
+      } catch {
+        this.logger.warn('Collection account provisioning failed after KYC');
+      }
+    }
 
     return {
       status: updated.status,

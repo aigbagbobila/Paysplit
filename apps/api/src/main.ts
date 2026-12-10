@@ -28,7 +28,8 @@ async function bootstrap(): Promise<void> {
   const env = loadEnvOrExit(logger);
   if (!env) return;
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody keeps the exact bytes the HePaid webhook signature covers.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
   app.set('trust proxy', 1);
 
   app.use(

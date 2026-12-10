@@ -39,6 +39,7 @@ describe('KycService', () => {
   const update = vi.fn();
   const verify = vi.fn();
   const record = vi.fn();
+  const provision = vi.fn();
   let service: KycService;
 
   beforeEach(() => {
@@ -47,11 +48,13 @@ describe('KycService', () => {
     update.mockReset();
     verify.mockReset();
     record.mockReset().mockResolvedValue(undefined);
+    provision.mockReset().mockResolvedValue({});
 
     service = new KycService(
       { kycVerification: { findUnique, upsert, update } } as unknown as PrismaService,
       { verify } as unknown as DojahClient,
       { record } as unknown as AuditService,
+      { provision } as never,
     );
   });
 
@@ -90,9 +93,22 @@ describe('KycService', () => {
     });
     expect(record).toHaveBeenCalledWith(expect.objectContaining({ action: 'KYC_VERIFIED' }));
     expect(JSON.stringify(record.mock.calls)).not.toContain('22222222222');
+    expect(provision).toHaveBeenCalledWith('user_1', {
+      idType: 'BVN',
+      idNumber: '22222222222',
+    });
   });
 
-  it('marks a selfie mismatch FAILED without leaking details', async () => {
+  it('does not provision an account when verification fails', async () => {
+    findUnique.mockResolvedValue(null);
+    verify.mockResolvedValue({ matched: false, confidence: 10 });
+    update.mockResolvedValue(row({ status: 'FAILED', failureReason: 'SELFIE_MISMATCH' }));
+
+    await service.submit('user_1', submission);
+    expect(provision).not.toHaveBeenCalled();
+  });
+
+  it('marks a selfie mismatch FAILED and keeps submitting the summary', async () => {
     findUnique.mockResolvedValue(null);
     verify.mockResolvedValue({ matched: false, confidence: 11.5 });
     update.mockResolvedValue(
