@@ -105,10 +105,12 @@ Playwright flows arrive with Phases 1–5.
 
 ## Known limitations (Phase 0)
 
-- **Unverified build:** `pnpm install` could not run on the development machine because its
-  system drive was full, so typecheck, lint, tests, `prisma validate` and the migrations have not
-  been executed. The init and `ledger_invariants` migrations are hand-written to mirror
-  `schema.prisma`; regenerate with `prisma migrate diff` if Prisma reports drift before first use.
+- **Partial verification:** the shared package is installed and verified — `tsc --noEmit` is
+  clean and all 31 Vitest tests pass, including a 500-case property run. The API and web installs
+  do not fit on the development machine's full drive, so Nest/Prisma typecheck, API tests, lint,
+  `prisma validate` and the migrations are still unrun. The init and `ledger_invariants`
+  migrations are hand-written to mirror `schema.prisma`; regenerate with `prisma migrate diff` if
+  Prisma reports drift before first use.
 - Figma screens were not supplied, so `apps/web` uses baseline shadcn-compatible tokens in
   `app/globals.css`. Swapping them is a single-file change.
 - No auth, KYC, provider calls or split engine endpoints exist yet; Phase 1 starts with Clerk and

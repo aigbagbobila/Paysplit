@@ -92,10 +92,18 @@ describe('allocate', () => {
   });
 
   it('allocates rounding kobo by largest remainder then priority', () => {
-    // 50/50 of 101 kobo cannot split evenly: one rule must take the extra kobo.
-    const result = allocate(101n, [percent('first', 1, 5000), percent('second', 2, 5000)]);
-    expect(result.lines.map((l) => l.amountKobo)).toEqual([51n, 50n]);
+    // 50/50 of ₦1,010.01 cannot split evenly: the extra kobo goes to the
+    // higher priority. Both shares stay above the ₦1 provider minimum.
+    const result = allocate(101_001n, [percent('first', 1, 5000), percent('second', 2, 5000)]);
+    expect(result.lines.map((l) => l.amountKobo)).toEqual([50_501n, 50_500n]);
     expect(result.remainderKobo).toBe(0n);
+  });
+
+  it('leaves the whole pay-in untouched when every share is below ₦1', () => {
+    const result = allocate(101n, [percent('first', 1, 5000), percent('second', 2, 5000)]);
+    expect(result.lines.map((l) => l.amountKobo)).toEqual([0n, 0n]);
+    expect(result.lines.every((l) => l.skipReason === 'BELOW_MINIMUM')).toBe(true);
+    expect(result.remainderKobo).toBe(101n);
   });
 
   it('breaks equal remainders by priority', () => {
