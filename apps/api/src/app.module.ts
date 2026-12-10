@@ -4,6 +4,8 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AccountsModule } from './accounts/accounts.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
+import { BanksModule } from './banks/banks.module';
+import { BeneficiariesModule } from './beneficiaries/beneficiaries.module';
 import { EnvModule } from './config/env.module';
 import { HealthController } from './health.controller';
 import { KycModule } from './kyc/kyc.module';
@@ -12,6 +14,7 @@ import { PayinsModule } from './payins/payins.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { HepaidModule } from './providers/hepaid/hepaid.module';
 import { SandboxModule } from './sandbox/sandbox.module';
+import { SplitsModule } from './splits/splits.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 
 @Module({
@@ -24,6 +27,9 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     HepaidModule,
     AuthModule,
     AccountsModule,
+    BeneficiariesModule,
+    BanksModule,
+    SplitsModule,
     KycModule,
     PayinsModule,
     WebhooksModule,
