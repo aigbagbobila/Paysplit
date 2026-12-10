@@ -1,0 +1,77 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { mapVirtualAccountCredit, PayInMappingError } from '../payins/payin.mapper';
+import { PayInsService } from '../payins/payins.service';
+import { PrismaService } from '../prisma/prisma.service';
+
+export interface IncomingWebhookEvent {
+  id: string;
+  type: string;
+  data: unknown;
+}
+
+@Injectable()
+export class WebhookEventsService {
+  private readonly logger = new Logger(WebhookEventsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly payIns: PayInsService,
+  ) {}
+
+  async handle(event: IncomingWebhookEvent): Promise<void> {
+    const existing = await this.prisma.webhookEvent.findUnique({
+      where: { providerEventId: event.id },
+    });
+    if (existing?.status === 'PROCESSED') return;
+
+    const row =
+      existing ??
+      (await this.prisma.webhookEvent.create({
+        data: {
+          provider: 'hepaid',
+          providerEventId: event.id,
+          type: event.type,
+          payload: event as unknown as Prisma.InputJsonValue,
+          signatureVerified: true,
+        },
+      }));
+
+    try {
+      if (event.type === 'virtual_account.credited') {
+        const mapped = mapVirtualAccountCredit(event.data);
+        await this.payIns.ingestCredit({
+          virtualAccountReference: mapped.virtualAccountReference,
+          providerTransactionId: mapped.providerTransactionId,
+          providerReference: mapped.providerReference,
+          grossKobo: BigInt(mapped.grossKobo),
+          providerFeeKobo: BigInt(mapped.providerFeeKobo),
+          netKobo: BigInt(mapped.netKobo),
+          currency: 'NGN',
+          senderName: mapped.senderName,
+          senderAccountLast4: mapped.senderAccountLast4,
+          senderBankCode: mapped.senderBankCode,
+          occurredAt: mapped.occurredAt,
+          source: 'WEBHOOK',
+        });
+      }
+
+      await this.prisma.webhookEvent.update({
+        where: { id: row.id },
+        data: { status: 'PROCESSED', processedAt: new Date() },
+      });
+    } catch (error) {
+      await this.prisma.webhookEvent.update({
+        where: { id: row.id },
+        data: { status: 'FAILED', processedAt: new Date() },
+      });
+
+      if (error instanceof PayInMappingError) {
+        // A permanently invalid payload must not be retried forever.
+        this.logger.warn(`Invalid ${event.type} webhook payload: ${error.message}`);
+        return;
+      }
+      throw error;
+    }
+  }
+}

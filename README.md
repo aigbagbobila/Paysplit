@@ -3,9 +3,10 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: Phase 1 backend (Clerk auth + Dojah KYC + disbursement gate).** Test mode only — no
-real money moves. The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
-The Next.js app is still the Phase 0 shell (auth UI is next).
+**Status: Phase 2 backend (collection accounts, savings wallets, pay-in ingestion).** Test mode
+only — no real money moves. The design and provider contract are in
+[`docs/DESIGN.md`](docs/DESIGN.md). The Next.js app is still the Phase 0 shell (auth, KYC and
+account UI are next).
 
 ## Stack
 
@@ -16,7 +17,7 @@ The Next.js app is still the Phase 0 shell (auth UI is next).
 | API | NestJS REST, zod-validated env, OpenAPI at `/docs` |
 | DB | PostgreSQL (Neon) + Prisma |
 | Queue/scheduler | pg-boss on the same Postgres (planned Phase 4) |
-| Auth | Clerk (planned Phase 1) |
+| Auth | Clerk |
 | KYC | Dojah sandbox |
 | Payments | HePaid sandbox |
 | Email | Nodemailer over SMTP |
@@ -54,6 +55,37 @@ BVN/NIN, selfie and provider response are never persisted or logged. Sandbox val
 Money-moving endpoints must use `DisbursementGuard` (or `DISBURSEMENT_GATE`), which throws
 `403 KYC_REQUIRED` unless the user's KYC is `VERIFIED`. The check lives on the server; the UI
 cannot bypass it.
+
+## Accounts and pay-ins (Phase 2)
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /accounts/collection` | Reserve the user's HePaid virtual account (`{ idType, idNumber }`, verified KYC required) |
+| `GET /accounts/collection` | Account details plus the ledger-derived balance |
+| `GET /accounts/savings` | Savings wallets with balances |
+| `POST /accounts/savings` | Create a wallet (`{ name }`) |
+| `PATCH /accounts/savings/:id` | Rename a wallet |
+| `DELETE /accounts/savings/:id` | Archive an empty wallet |
+| `POST /webhooks/hepaid` | Signed provider webhook (raw body, HMAC-SHA256, 5-minute window) |
+| `POST /sandbox/pay-ins/simulate` | Dev-only salary credit through the real pay-in handler |
+
+A verified KYC submission automatically provisions the collection account while the BVN/NIN is
+still in memory; `POST /accounts/collection` retries it. The account reference is
+`ps_col_<userId>` and the write uses a stable `Idempotency-Key`, so a retry or a duplicate
+provider response cannot create a second account. The Wema (`035`) number is preferred because
+it is the one Monnify's Bank Simulator can pay.
+
+`virtual_account.credited` webhooks are verified on the raw bytes, deduplicated on the provider
+event id, and stored in `webhook_events`. One provider transaction id maps to one pay-in row; the
+pay-in and its balanced ledger entry are written in one transaction (debit provider balance net
+plus fee expense, credit the user's collection liability with gross). Invalid payloads are
+recorded as `FAILED` and acknowledged, so the provider stops retrying; transient database
+failures return 503 and are retried.
+
+The sandbox simulator runs the same mapping and ledger path with a synthetic transaction id and
+reports `providerFundsMoved: false`. It is not a provider pay-in: for a real sandbox credit, send
+the collection account's Wema number money from Monnify's Bank Simulator. `GET /accounts/collection`
+and the simulator are scoped to the authenticated user.
 
 ## Prerequisites
 
@@ -122,9 +154,10 @@ Current suite:
 
 - `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
   priority shortfall, provider minimum, 500-case property test), state machines.
-- `api` — ledger postings (balance, fee handling, failure/reversal netting), env validation,
-  Clerk guard, Clerk profile mapping, Dojah client (request shape, result mapping, error
-  classes), KYC decisions/PII minimisation, disbursement gate and guard.
+- `api` — 71 tests across 13 files: ledger postings and pay-in journal balance, HePaid webhook
+  HMAC (tampering, wrong secret, stale timestamp), credit-event mapping, pay-in idempotency,
+  collection-account gating and duplicate recovery, savings archive rules, env validation, Clerk
+guard and profile mapping, Dojah client, KYC decisions/PII minimisation, disbursement gate.
 
 `prisma validate` passes, and the hand-written init migration was compared against Prisma's
 generated SQL: 18 tables, 15 enums, zero column/type differences.
@@ -132,19 +165,24 @@ generated SQL: 18 tables, 15 enums, zero column/type differences.
 Integration tests against a real Postgres (ledger triggers, row locking, concurrency) and
 Playwright flows arrive with Phases 1–5.
 
-## Known limitations (Phase 0)
+## Known limitations (Phase 2)
 
 - **No database has been migrated yet.** `prisma validate` and the offline schema/migration
   comparison pass, but no Postgres was available, so the migrations have not been applied and the
   ledger triggers, KYC queries and user provisioning have not been exercised against a real DB.
 - **`apps/web` is uninstalled and unbuilt.** Clerk's Next.js SDK, TanStack Query and the KYC
   form depend on it; the web install did not fit on the development machine's drive.
+- **Webhooks are untested against the provider.** Signature verification, dedupe and mapping are
+  unit-tested, but no HePaid delivery has reached this API. The sandbox simulator exists so the
+  ledger path can be exercised without a provider session.
 - **Dojah has no webhook in this build.** Verification is synchronous, so there is no pending
   webhook to reconcile; a timeout is recorded as `FAILED` with a provider error code and the user
   can retry.
+- **No pay-in recovery job yet.** A missed webhook can be recovered from
+  `GET /virtual-accounts/{reference}/transactions`; that poller arrives with the split engine.
 - **Rate limiting is in-memory** (`@nestjs/throttler` default storage). A multi-instance deploy
   needs shared storage.
 - Figma screens were not supplied, so `apps/web` uses baseline shadcn-compatible tokens in
   `app/globals.css`. Swapping them is a single-file change.
-- No auth, KYC, provider calls or split engine endpoints exist yet; Phase 1 starts with Clerk and
-  Dojah.
+- No split engine, transfers or beneficiaries yet. Pay-ins land in the collection account and
+  stop there; Phase 3/4 add rules and payouts.

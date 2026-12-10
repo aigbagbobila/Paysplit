@@ -1,12 +1,18 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AccountsModule } from './accounts/accounts.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { EnvModule } from './config/env.module';
 import { HealthController } from './health.controller';
 import { KycModule } from './kyc/kyc.module';
+import { LedgerModule } from './ledger/ledger.module';
+import { PayinsModule } from './payins/payins.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { HepaidModule } from './providers/hepaid/hepaid.module';
+import { SandboxModule } from './sandbox/sandbox.module';
+import { WebhooksModule } from './webhooks/webhooks.module';
 
 @Module({
   imports: [
@@ -14,8 +20,14 @@ import { PrismaModule } from './prisma/prisma.module';
     EnvModule,
     PrismaModule,
     AuditModule,
+    LedgerModule,
+    HepaidModule,
     AuthModule,
+    AccountsModule,
     KycModule,
+    PayinsModule,
+    WebhooksModule,
+    SandboxModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
