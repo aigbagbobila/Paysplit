@@ -55,6 +55,7 @@ describe('KycService', () => {
       { verify } as unknown as DojahClient,
       { record } as unknown as AuditService,
       { provision } as never,
+      { notify: vi.fn().mockResolvedValue(undefined) } as never,
     );
   });
 

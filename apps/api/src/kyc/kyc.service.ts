@@ -10,6 +10,7 @@ import type { KycStatus } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AccountsService } from '../accounts/accounts.service';
 import { AuditService } from '../audit/audit.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOJAH_CLIENT, DojahError } from './dojah.client';
 import type { DojahClient } from './dojah.client';
@@ -33,6 +34,7 @@ export class KycService {
     @Inject(DOJAH_CLIENT) private readonly dojah: DojahClient,
     private readonly audit: AuditService,
     private readonly accounts: AccountsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async getStatus(userId: string): Promise<KycSummary> {
@@ -124,6 +126,16 @@ export class KycService {
       entityType: 'kyc_verification',
       entityId: updated.id,
       after: { status, idType: input.idType, provider: 'dojah' },
+    });
+
+    await this.notifications.notify({
+      userId,
+      type: status === 'VERIFIED' ? 'KYC_VERIFIED' : 'KYC_FAILED',
+      title: status === 'VERIFIED' ? 'Identity verified' : 'Identity check failed',
+      body:
+        status === 'VERIFIED'
+          ? 'Your identity is verified. Your collection account is ready.'
+          : 'We could not verify your identity. You can try again with a clearer selfie.',
     });
 
     if (status === 'VERIFIED') {

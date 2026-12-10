@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { LedgerService } from '../ledger/ledger.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -22,8 +22,33 @@ export interface IngestCreditInput {
 
 export interface IngestCreditResult {
   payInId: string | null;
+  userId: string | null;
+  grossKobo: string | null;
   duplicate: boolean;
   ignored: boolean;
+}
+
+export interface PayInReceiptView {
+  receiptNumber: string;
+  issuedAt: Date;
+  payIn: {
+    id: string;
+    providerReference: string;
+    grossKobo: string;
+    providerFeeKobo: string;
+    netKobo: string;
+    currency: 'NGN';
+    senderName: string | null;
+    senderAccountLast4: string | null;
+    status: string;
+    occurredAt: Date;
+  };
+  splitRun: {
+    id: string;
+    status: string;
+    allocatedKobo: string;
+    remainderKobo: string;
+  } | null;
 }
 
 export interface PayInView {
@@ -48,6 +73,43 @@ export class PayInsService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
   ) {}
+
+  async getReceipt(userId: string, payInId: string): Promise<PayInReceiptView> {
+    const row = await this.prisma.payIn.findFirst({
+      where: { id: payInId, userId },
+      include: {
+        splitRun: {
+          select: { id: true, status: true, allocatedKobo: true, remainderKobo: true },
+        },
+      },
+    });
+    if (!row) throw new NotFoundException('Pay-in not found');
+
+    return {
+      receiptNumber: `PS-${row.id.replace(/-/g, '').slice(0, 12).toUpperCase()}`,
+      issuedAt: new Date(),
+      payIn: {
+        id: row.id,
+        providerReference: row.providerReference,
+        grossKobo: row.grossKobo.toString(),
+        providerFeeKobo: row.providerFeeKobo.toString(),
+        netKobo: row.netKobo.toString(),
+        currency: 'NGN',
+        senderName: row.senderName,
+        senderAccountLast4: row.senderAccountLast4,
+        status: row.status,
+        occurredAt: row.occurredAt,
+      },
+      splitRun: row.splitRun
+        ? {
+            id: row.splitRun.id,
+            status: row.splitRun.status,
+            allocatedKobo: row.splitRun.allocatedKobo.toString(),
+            remainderKobo: row.splitRun.remainderKobo.toString(),
+          }
+        : null,
+    };
+  }
 
   async listForUser(userId: string, limit: number): Promise<PayInView[]> {
     const rows = await this.prisma.payIn.findMany({
@@ -89,7 +151,7 @@ export class PayInsService {
 
     if (!account || account.status !== 'ACTIVE') {
       this.logger.warn('Credit for an unknown or inactive collection account');
-      return { payInId: null, duplicate: false, ignored: true };
+      return { payInId: null, userId: null, grossKobo: null, duplicate: false, ignored: true };
     }
 
     const existing = await this.prisma.payIn.findUnique({
@@ -97,7 +159,13 @@ export class PayInsService {
       select: { id: true },
     });
     if (existing) {
-      return { payInId: existing.id, duplicate: true, ignored: false };
+      return {
+        payInId: existing.id,
+        userId: null,
+        grossKobo: null,
+        duplicate: true,
+        ignored: false,
+      };
     }
 
     try {
@@ -132,14 +200,28 @@ export class PayInsService {
         return created;
       });
 
-      return { payInId: payIn.id, duplicate: false, ignored: false };
+      return {
+        payInId: payIn.id,
+        userId: account.userId,
+        grossKobo: input.grossKobo.toString(),
+        duplicate: false,
+        ignored: false,
+      };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const raced = await this.prisma.payIn.findUnique({
           where: { providerTransactionId: input.providerTransactionId },
           select: { id: true },
         });
-        if (raced) return { payInId: raced.id, duplicate: true, ignored: false };
+        if (raced) {
+          return {
+            payInId: raced.id,
+            userId: null,
+            grossKobo: null,
+            duplicate: true,
+            ignored: false,
+          };
+        }
       }
       throw error;
     }

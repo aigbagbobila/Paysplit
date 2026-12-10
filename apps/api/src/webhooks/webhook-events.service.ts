@@ -1,5 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { formatKobo } from '@paysplit/shared';
+import { NotificationsService } from '../notifications/notifications.service';
 import { mapVirtualAccountCredit, PayInMappingError } from '../payins/payin.mapper';
 import { PayInsService } from '../payins/payins.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -22,6 +24,7 @@ export class WebhookEventsService {
     private readonly payIns: PayInsService,
     private readonly transfers: TransfersService,
     private readonly engine: SplitEngineService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async handle(event: IncomingWebhookEvent): Promise<void> {
@@ -65,6 +68,16 @@ export class WebhookEventsService {
           occurredAt: mapped.occurredAt,
           source: 'WEBHOOK',
         });
+
+        if (result.payInId && !result.ignored && !result.duplicate) {
+          await this.notifications.notify({
+            userId: result.userId as string,
+            type: 'PAY_IN_RECEIVED',
+            title: 'Salary received',
+            body: `${formatKobo(BigInt(result.grossKobo as string))} arrived in your collection account.`,
+            metadata: { payInId: result.payInId },
+          });
+        }
 
         if (result.payInId && !result.ignored) {
           // A failed run makes the provider retry this event; the pay-in dedupe

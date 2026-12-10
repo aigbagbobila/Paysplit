@@ -3,7 +3,7 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: Phase 5 backend (automatic splits, scheduled catch-up, dashboard/history).** Test mode
+**Status: Phase 6 backend (notifications, email, receipts, statements and settings).** Test mode
 only — no real money moves. The design and provider contract are in
 [`docs/DESIGN.md`](docs/DESIGN.md). The Next.js app is still the Phase 0 shell (auth, KYC and
 account UI are next).
@@ -182,6 +182,30 @@ missed month. The tick is designed for an external cron; no pg-boss worker is in
 schedule, the five latest runs and five latest pay-ins. History and detail endpoints scope every
 query by the authenticated user.
 
+## Notifications, email, receipts and settings (Phase 6)
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /notifications` | Latest notifications and unread count (`?limit=1–100`) |
+| `POST /notifications/:id/read` | Mark one read |
+| `POST /notifications/read-all` | Mark all read |
+| `GET/PUT /notifications/preferences` | In-app and email preferences |
+| `GET /pay-ins/:id/receipt` | Receipt for a salary credit and its split |
+| `GET /statements/transactions.csv?from&to` | Download pay-ins and payouts as CSV |
+| `GET/PATCH /settings` | Display name and phone |
+
+Notifications are created for salary received, split completed/partially completed/failed,
+transfer failed, KYC result and rule changes. Each category is gated by the user's preferences,
+and `emailEnabled` gates the matching email. Delivery is a side effect: the notification service
+swallows/logs failures, and an SMTP outage can never fail a split or webhook. Email is sent with
+Nodemailer using the `SMTP_*` settings, with the title/body escaped into a minimal HTML template.
+
+Receipts are deterministic (`PS-<pay-in id prefix>`) and include gross, provider fee, net, sender
+last four and the split run summary; the sender's full account number is never stored. Statements
+stream a quoted CSV with ISO timestamps and kobo integers, support an optional `from`/`to` window
+and neutralise spreadsheet formula injection. Profile settings cover the fields PaySplit owns;
+the email address stays with Clerk.
+
 ## Prerequisites
 
 - Node.js >= 22
@@ -249,13 +273,14 @@ Current suite:
 
 - `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
   priority shortfall, provider minimum, 500-case property test), state machines.
-- `api` — 104 tests across 20 files: ledger postings and pay-in journal balance, HePaid webhook
+- `api` — 112 tests across 23 files: ledger postings and pay-in journal balance, HePaid webhook
   HMAC (tampering, wrong secret, stale timestamp), credit-event mapping, pay-in idempotency,
   collection-account gating and duplicate recovery, savings archive rules, beneficiary name
   enquiry/duplicate/archive rules, rule ownership and shared-allocation validation, preview
   amounts and masking, schedule next-run math, split-run planning and idempotency, transfer
   mapping, failure/reversal journals and run aggregation, automatic pay-in runs, scheduler
-  catch-up and advancement, env validation, Clerk guard and profile mapping, Dojah client, KYC
+  catch-up and advancement, notification preference gating and email escaping, CSV quoting and
+  formula injection, env validation, Clerk guard and profile mapping, Dojah client, KYC
   decisions/PII minimisation, disbursement gate.
 
 `prisma validate` passes, and the hand-written init migration was compared against Prisma's
@@ -264,13 +289,17 @@ generated SQL: 18 tables, 15 enums, zero column/type differences.
 Integration tests against a real Postgres (ledger triggers, row locking, concurrency) and
 Playwright flows arrive with Phases 1–5.
 
-## Known limitations (Phase 5)
+## Known limitations (Phase 6)
 
 - **No database has been migrated yet.** `prisma validate` and the offline schema/migration
   comparison pass, but no Postgres was available, so the migrations have not been applied and the
   ledger triggers, KYC queries and user provisioning have not been exercised against a real DB.
 - **`apps/web` is uninstalled and unbuilt.** Clerk's Next.js SDK, TanStack Query and the KYC
   form depend on it; the web install did not fit on the development machine's drive.
+- **No PDF receipts.** Receipts are JSON and statements are CSV; PDF generation was deliberately
+  cut (the design's cut line) to avoid a native rendering dependency.
+- **Email has never been sent.** Nodemailer is wired to `SMTP_*`, but no real mailbox or sandbox
+  SMTP server has been exercised, and email delivery is inline with the triggering request.
 - **Webhooks are untested against the provider.** Signature verification, dedupe and mapping are
   unit-tested, but no HePaid delivery has reached this API. The sandbox simulator exists so the
   ledger path can be exercised without a provider session.
@@ -278,7 +307,7 @@ Playwright flows arrive with Phases 1–5.
   webhook to reconcile; a timeout is recorded as `FAILED` with a provider error code and the user
   can retry.
 - **No pay-in recovery job yet.** A missed webhook can be recovered from
-  `GET /virtual-accounts/{reference}/transactions`; that poller arrives with the split engine.
+  `GET /virtual-accounts/{reference}/transactions`, but no job schedules that poll.
 - **Rate limiting is in-memory** (`@nestjs/throttler` default storage). A multi-instance deploy
   needs shared storage.
 - Figma screens were not supplied, so `apps/web` uses baseline shadcn-compatible tokens in

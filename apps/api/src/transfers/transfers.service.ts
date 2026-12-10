@@ -1,7 +1,12 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Transfer } from '@prisma/client';
-import { assertTransition, SPLIT_RUN_TRANSITIONS, TRANSFER_TRANSITIONS } from '@paysplit/shared';
+import {
+  assertTransition,
+  formatKobo,
+  SPLIT_RUN_TRANSITIONS,
+  TRANSFER_TRANSITIONS,
+} from '@paysplit/shared';
 import { randomUUID } from 'node:crypto';
 import { ENV } from '../config/env.module';
 import type { Env } from '../config/env';
@@ -12,6 +17,7 @@ import {
   transferInitiatedJournal,
   transferReversedJournal,
 } from '../ledger/postings';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { HEPAID_CLIENT, HepaidError } from '../providers/hepaid/hepaid.client';
 import type { HepaidClient, HepaidTransfer } from '../providers/hepaid/hepaid.client';
@@ -66,6 +72,7 @@ export class TransfersService {
     private readonly ledger: LedgerService,
     @Inject(HEPAID_CLIENT) private readonly hepaid: HepaidClient,
     @Inject(ENV) private readonly env: Env,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -233,12 +240,12 @@ export class TransfersService {
   }
 
   /** Recomputes the parent run from its items; safe to call repeatedly. */
-  async refreshRunStatus(splitRunId: string): Promise<void> {
+  async refreshRunStatus(splitRunId: string): Promise<string | null> {
     const run = await this.prisma.splitRun.findUnique({
       where: { id: splitRunId },
       include: { items: { select: { status: true, amountKobo: true } } },
     });
-    if (!run) return;
+    if (!run) return null;
 
     const items = run.items;
     const inFlight = items.some(
@@ -259,7 +266,7 @@ export class TransfersService {
       assertTransition('split run', SPLIT_RUN_TRANSITIONS, run.status, next);
     } catch {
       this.logger.warn('Ignoring an illegal split run transition');
-      return;
+      return null;
     }
 
     const allocated = items
@@ -276,6 +283,26 @@ export class TransfersService {
         ...(terminal ? { finishedAt: new Date() } : {}),
       },
     });
+
+    if (terminal && run.status !== next) {
+      const amount = formatKobo(run.grossKobo);
+      const message =
+        next === 'COMPLETED'
+          ? { type: 'SPLIT_COMPLETED' as const, title: 'Salary split complete', body: `${amount} was split according to your rules.` }
+          : next === 'PARTIALLY_COMPLETED'
+            ? { type: 'SPLIT_PARTIALLY_COMPLETED' as const, title: 'Some payments failed', body: `We split ${amount}, but one or more payouts failed. Failed amounts are back in your collection account.` }
+            : { type: 'SPLIT_FAILED' as const, title: 'Split could not complete', body: `We could not pay out ${amount}. The money remains in your collection account.` };
+
+      await this.notifications.notify({
+        userId: run.userId,
+        type: message.type,
+        title: message.title,
+        body: message.body,
+        metadata: { splitRunId: run.id },
+      });
+    }
+
+    return next;
   }
 
   private fromProvider(provider: HepaidTransfer): ProviderResult {
@@ -370,6 +397,16 @@ export class TransfersService {
     }
 
     await this.refreshRunStatus(current.splitRunItem.splitRunId);
+
+    if (result.status === 'FAILED') {
+      await this.notifications.notify({
+        userId: current.userId,
+        type: 'TRANSFER_FAILED',
+        title: 'Payout failed',
+        body: `A ${formatKobo(current.amountKobo)} payout could not be completed. The money is back in your collection account.`,
+        metadata: { transferId: current.id },
+      });
+    }
   }
 
   private async handleInitiationError(
