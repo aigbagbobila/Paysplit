@@ -61,6 +61,8 @@ Base `https://sandbox.dojah.io`. Headers: `AppId: <app id>` and `Authorization: 
 
 We store: status, provider reference, `idType`, `idLast4`, match score, timestamp. Never the BVN/NIN, never the selfie.
 
+Phase 1 implementation note: `/verify` is synchronous, so no Dojah webhook or polling job is needed. A provider failure records `FAILED` with the error class and the user may resubmit.
+
 ---
 
 ## 2. Monorepo layout

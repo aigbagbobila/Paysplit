@@ -27,6 +27,20 @@ export const envSchema = z
 
     CLERK_SECRET_KEY: z.string().min(10),
     CLERK_JWKS_URL: z.string().url(),
+    CLERK_ISSUER: z.string().url(),
+    CLERK_API_URL: z.string().url().default('https://api.clerk.com'),
+    /** Comma-separated origins allowed in the token's `azp` claim. */
+    CLERK_AUTHORIZED_PARTIES: z
+      .string()
+      .optional()
+      .transform((value) =>
+        value
+          ? value
+              .split(',')
+              .map((party) => party.trim())
+              .filter(Boolean)
+          : [],
+      ),
 
     HEPAID_BASE_URL: z.string().url(),
     HEPAID_SECRET_KEY: z
@@ -38,6 +52,7 @@ export const envSchema = z
     DOJAH_BASE_URL: z.string().url(),
     DOJAH_APP_ID: z.string().min(1),
     DOJAH_SECRET_KEY: z.string().min(1),
+    DOJAH_MATCH_THRESHOLD: z.coerce.number().int().min(50).max(100).default(80),
 
     SMTP_HOST: z.string().min(1),
     SMTP_PORT: z.coerce.number().int().min(1).max(65_535).default(587),

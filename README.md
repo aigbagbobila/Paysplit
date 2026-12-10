@@ -3,8 +3,9 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: Phase 0 (foundations).** Test mode only — no real money moves. The design and the
-provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
+**Status: Phase 1 backend (Clerk auth + Dojah KYC + disbursement gate).** Test mode only — no
+real money moves. The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
+The Next.js app is still the Phase 0 shell (auth UI is next).
 
 ## Stack
 
@@ -32,6 +33,27 @@ apps/web          Next.js front end (landing shell in Phase 0)
 packages/shared   Money, split allocation, state machines (used by API, workers, tests)
 docs/DESIGN.md    Provider contract, ERD, ledger, algorithm, plan
 ```
+
+## Auth and KYC (Phase 1)
+
+Every route is protected by a global Clerk guard except `@Public()` ones (`/health`, future
+webhooks and the internal tick). The guard verifies the session JWT against the Clerk JWKS
+(issuer and optional `azp` allow-list), provisions the local user on first sight, and attaches
+`request.user`. Every query is scoped by that user id.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /kyc/verifications/me` | Current status: `NOT_STARTED`, `PENDING`, `VERIFIED`, `FAILED` |
+| `POST /kyc/verifications` | `{ idType: "BVN" \| "NIN", idNumber, selfieImage }` → Dojah selfie match; 5/min |
+
+KYC calls `POST /api/v1/kyc/{bvn|nin}/verify` on Dojah synchronously with the selfie match
+threshold. Only the status, provider reference, ID type and last four digits are stored; the
+BVN/NIN, selfie and provider response are never persisted or logged. Sandbox values: BVN
+`22222222222`, NIN `70123456789`.
+
+Money-moving endpoints must use `DisbursementGuard` (or `DISBURSEMENT_GATE`), which throws
+`403 KYC_REQUIRED` unless the user's KYC is `VERIFIED`. The check lives on the server; the UI
+cannot bypass it.
 
 ## Prerequisites
 
@@ -96,21 +118,32 @@ belong in the host dashboard (Vercel/Render), never in the repo.
 
 ## Testing
 
-Phase 0 tests: Money (precision, parsing, formatting), allocation (worked example, rounding,
-priority shortfall, provider minimum, property test over random plans), ledger postings (balance,
-fee handling, failure/reversal netting), env validation, state machines.
+Current suite:
+
+- `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
+  priority shortfall, provider minimum, 500-case property test), state machines.
+- `api` — ledger postings (balance, fee handling, failure/reversal netting), env validation,
+  Clerk guard, Clerk profile mapping, Dojah client (request shape, result mapping, error
+  classes), KYC decisions/PII minimisation, disbursement gate and guard.
+
+`prisma validate` passes, and the hand-written init migration was compared against Prisma's
+generated SQL: 18 tables, 15 enums, zero column/type differences.
 
 Integration tests against a real Postgres (ledger triggers, row locking, concurrency) and
 Playwright flows arrive with Phases 1–5.
 
 ## Known limitations (Phase 0)
 
-- **Partial verification:** the shared package is installed and verified — `tsc --noEmit` is
-  clean and all 31 Vitest tests pass, including a 500-case property run. The API and web installs
-  do not fit on the development machine's full drive, so Nest/Prisma typecheck, API tests, lint,
-  `prisma validate` and the migrations are still unrun. The init and `ledger_invariants`
-  migrations are hand-written to mirror `schema.prisma`; regenerate with `prisma migrate diff` if
-  Prisma reports drift before first use.
+- **No database has been migrated yet.** `prisma validate` and the offline schema/migration
+  comparison pass, but no Postgres was available, so the migrations have not been applied and the
+  ledger triggers, KYC queries and user provisioning have not been exercised against a real DB.
+- **`apps/web` is uninstalled and unbuilt.** Clerk's Next.js SDK, TanStack Query and the KYC
+  form depend on it; the web install did not fit on the development machine's drive.
+- **Dojah has no webhook in this build.** Verification is synchronous, so there is no pending
+  webhook to reconcile; a timeout is recorded as `FAILED` with a provider error code and the user
+  can retry.
+- **Rate limiting is in-memory** (`@nestjs/throttler` default storage). A multi-instance deploy
+  needs shared storage.
 - Figma screens were not supplied, so `apps/web` uses baseline shadcn-compatible tokens in
   `app/globals.css`. Swapping them is a single-file change.
 - No auth, KYC, provider calls or split engine endpoints exist yet; Phase 1 starts with Clerk and

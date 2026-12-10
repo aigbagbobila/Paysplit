@@ -7,6 +7,7 @@ const baseEnv = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/paysplit',
   CLERK_SECRET_KEY: 'sk_test_abcdefghij',
   CLERK_JWKS_URL: 'https://example.clerk.accounts.dev/.well-known/jwks.json',
+  CLERK_ISSUER: 'https://example.clerk.accounts.dev',
   HEPAID_BASE_URL: 'https://hepaid-test.example.com/v1',
   HEPAID_SECRET_KEY: 'hp_test_sk_abcdef',
   HEPAID_WEBHOOK_SECRET: 'whsec_abcdef',
@@ -26,6 +27,8 @@ describe('loadEnv', () => {
     expect(env.API_PORT).toBe(3001);
     expect(env.HEPAID_FEE_ESTIMATE_KOBO).toBe(5_000n);
     expect(env.ENABLE_SANDBOX_SIMULATION).toBe(false);
+    expect(env.DOJAH_MATCH_THRESHOLD).toBe(80);
+    expect(env.CLERK_AUTHORIZED_PARTIES).toEqual([]);
     expect(Object.isFrozen(env)).toBe(true);
   });
 
@@ -34,9 +37,14 @@ describe('loadEnv', () => {
       ...baseEnv,
       ENABLE_SANDBOX_SIMULATION: 'true',
       HEPAID_FEE_ESTIMATE_KOBO: '2500',
+      CLERK_AUTHORIZED_PARTIES: 'http://localhost:3000, https://paysplit.vercel.app',
     });
     expect(env.ENABLE_SANDBOX_SIMULATION).toBe(true);
     expect(env.HEPAID_FEE_ESTIMATE_KOBO).toBe(2_500n);
+    expect(env.CLERK_AUTHORIZED_PARTIES).toEqual([
+      'http://localhost:3000',
+      'https://paysplit.vercel.app',
+    ]);
   });
 
   it('lists missing variables without echoing values', () => {

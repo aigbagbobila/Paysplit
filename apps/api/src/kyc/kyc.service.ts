@@ -1,0 +1,184 @@
+import {
+  ConflictException,
+  HttpException,
+  Inject,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import type { KycStatus } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { AuditService } from '../audit/audit.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { DOJAH_CLIENT, DojahError } from './dojah.client';
+import type { DojahClient } from './dojah.client';
+import type { KycSubmission } from './kyc.dto';
+
+export interface KycSummary {
+  status: KycStatus;
+  idType: 'BVN' | 'NIN' | null;
+  idLast4: string | null;
+  failureReason: string | null;
+  submittedAt: Date | null;
+  decidedAt: Date | null;
+}
+
+@Injectable()
+export class KycService {
+  private readonly logger = new Logger(KycService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(DOJAH_CLIENT) private readonly dojah: DojahClient,
+    private readonly audit: AuditService,
+  ) {}
+
+  async getStatus(userId: string): Promise<KycSummary> {
+    const row = await this.prisma.kycVerification.findUnique({ where: { userId } });
+    if (!row) {
+      return {
+        status: 'NOT_STARTED',
+        idType: null,
+        idLast4: null,
+        failureReason: null,
+        submittedAt: null,
+        decidedAt: null,
+      };
+    }
+    return {
+      status: row.status,
+      idType: row.idType === 'BVN' || row.idType === 'NIN' ? row.idType : null,
+      idLast4: row.idLast4,
+      failureReason: row.failureReason,
+      submittedAt: row.submittedAt,
+      decidedAt: row.decidedAt,
+    };
+  }
+
+  async submit(userId: string, input: KycSubmission): Promise<KycSummary> {
+    const existing = await this.prisma.kycVerification.findUnique({ where: { userId } });
+    if (existing?.status === 'VERIFIED') {
+      throw new ConflictException({
+        code: 'ALREADY_VERIFIED',
+        message: 'Your identity is already verified.',
+      });
+    }
+
+    // Only the last four digits are ever persisted.
+    const idLast4 = input.idNumber.slice(-4);
+    const submittedAt = new Date();
+
+    await this.prisma.kycVerification.upsert({
+      where: { userId },
+      create: {
+        userId,
+        provider: 'dojah',
+        providerReference: `kyc_${randomUUID()}`,
+        idType: input.idType,
+        idLast4,
+        status: 'PENDING',
+        submittedAt,
+      },
+      update: {
+        provider: 'dojah',
+        providerReference: `kyc_${randomUUID()}`,
+        idType: input.idType,
+        idLast4,
+        status: 'PENDING',
+        selfieMatchScore: null,
+        failureReason: null,
+        submittedAt,
+        decidedAt: null,
+      },
+    });
+
+    let result;
+    try {
+      result = await this.dojah.verify({
+        idType: input.idType,
+        idNumber: input.idNumber,
+        selfieImageBase64: input.selfieImage,
+      });
+    } catch (error) {
+      await this.markFailed(userId, error);
+      throw this.toHttpError(error);
+    }
+
+    const status: KycStatus = result.matched ? 'VERIFIED' : 'FAILED';
+    const updated = await this.prisma.kycVerification.update({
+      where: { userId },
+      data: {
+        status,
+        selfieMatchScore: result.confidence,
+        failureReason: result.matched ? null : 'SELFIE_MISMATCH',
+        decidedAt: new Date(),
+      },
+    });
+
+    await this.auditSafely({
+      userId,
+      actorType: 'USER',
+      action: status === 'VERIFIED' ? 'KYC_VERIFIED' : 'KYC_FAILED',
+      entityType: 'kyc_verification',
+      entityId: updated.id,
+      after: { status, idType: input.idType, provider: 'dojah' },
+    });
+
+    return {
+      status: updated.status,
+      idType: input.idType,
+      idLast4: updated.idLast4,
+      failureReason: updated.failureReason,
+      submittedAt: updated.submittedAt,
+      decidedAt: updated.decidedAt,
+    };
+  }
+
+  private async markFailed(userId: string, error: unknown): Promise<void> {
+    const reason = error instanceof DojahError ? error.code : 'PROVIDER_ERROR';
+    await this.prisma.kycVerification.update({
+      where: { userId },
+      data: { status: 'FAILED', failureReason: reason, decidedAt: new Date() },
+    });
+    await this.auditSafely({
+      userId,
+      actorType: 'USER',
+      action: 'KYC_FAILED',
+      entityType: 'kyc_verification',
+      after: { status: 'FAILED', reason },
+    });
+  }
+
+  private toHttpError(error: unknown): HttpException {
+    if (error instanceof DojahError) {
+      if (error.code === 'RATE_LIMITED') {
+        return new HttpException(
+          { code: 'KYC_RATE_LIMITED', message: 'Too many attempts. Try again in a minute.' },
+          429,
+        );
+      }
+      if (error.code === 'PROVIDER_REJECTED') {
+        return new HttpException(
+          {
+            code: 'KYC_REJECTED',
+            message: 'We could not verify those details. Check them and try again.',
+          },
+          422,
+        );
+      }
+    }
+    return new ServiceUnavailableException({
+      code: 'KYC_PROVIDER_UNAVAILABLE',
+      message: 'Identity verification is temporarily unavailable.',
+    });
+  }
+
+  /** Audit failures are logged, never allowed to fail a decided verification. */
+  private async auditSafely(entry: Parameters<AuditService['record']>[0]): Promise<void> {
+    try {
+      await this.audit.record(entry);
+    } catch {
+      this.logger.warn('Failed to write audit log');
+    }
+  }
+}
