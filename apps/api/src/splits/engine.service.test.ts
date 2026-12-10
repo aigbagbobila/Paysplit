@@ -1,0 +1,199 @@
+import { BadRequestException } from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LedgerService } from '../ledger/ledger.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { TransfersService } from '../transfers/transfers.service';
+import { SplitEngineService } from './engine.service';
+
+const savingsItem = {
+  id: 'item_s',
+  ruleId: 'rule_s',
+  destinationType: 'SAVINGS',
+  beneficiaryId: null,
+  savingsWalletId: 'wal_1',
+  priority: 1,
+  requestedKobo: 1_000_000n,
+  amountKobo: 1_000_000n,
+  status: 'PENDING',
+  skipReason: null,
+  beneficiary: null,
+  savingsWallet: { id: 'wal_1', name: 'Rent' },
+  transfer: null,
+};
+
+const beneficiaryItem = {
+  id: 'item_b',
+  ruleId: 'rule_b',
+  destinationType: 'BENEFICIARY',
+  beneficiaryId: 'ben_1',
+  savingsWalletId: null,
+  priority: 2,
+  requestedKobo: 3_000_000n,
+  amountKobo: 3_000_000n,
+  status: 'PENDING',
+  skipReason: null,
+  beneficiary: {
+    id: 'ben_1',
+    label: 'Mother',
+    bankCode: '057',
+    bankName: 'Zenith Bank',
+    accountNumber: '0123456789',
+    resolvedAccountName: 'ADA OBI',
+  },
+  savingsWallet: null,
+  transfer: null,
+};
+
+const run = {
+  id: 'run_1',
+  userId: 'user_1',
+  cycleKey: 'manual:user_1:abc',
+  status: 'PROCESSING',
+  grossKobo: 6_000_000n,
+  allocatedKobo: 4_000_000n,
+  remainderKobo: 2_000_000n,
+  triggeredBy: 'MANUAL',
+  startedAt: new Date(),
+  finishedAt: null,
+  createdAt: new Date(),
+  items: [savingsItem, beneficiaryItem],
+};
+
+describe('SplitEngineService.runManual', () => {
+  const findRunUnique = vi.fn();
+  const findRunFirst = vi.fn();
+  const createRun = vi.fn();
+  const createItem = vi.fn();
+  const findRules = vi.fn();
+  const updateRun = vi.fn();
+  const updateItem = vi.fn();
+  const getBalance = vi.fn();
+  const ensureSavings = vi.fn();
+  const postJournal = vi.fn();
+  const initiate = vi.fn();
+  const refreshRun = vi.fn();
+  let service: SplitEngineService;
+
+  beforeEach(() => {
+    findRunUnique.mockReset().mockResolvedValue(null);
+    findRunFirst.mockReset().mockResolvedValue(run);
+    createRun.mockReset().mockResolvedValue({ id: 'run_1' });
+    createItem.mockReset().mockResolvedValue({});
+    findRules.mockReset().mockResolvedValue([
+      {
+        id: 'rule_s',
+        kind: 'FIXED',
+        fixedAmountKobo: 1_000_000n,
+        percentBps: null,
+        destinationType: 'SAVINGS',
+        beneficiaryId: null,
+        savingsWalletId: 'wal_1',
+        priority: 1,
+        enabled: true,
+        beneficiary: null,
+        savingsWallet: { id: 'wal_1', name: 'Rent', archivedAt: null },
+      },
+      {
+        id: 'rule_b',
+        kind: 'PERCENT',
+        fixedAmountKobo: null,
+        percentBps: 5000,
+        destinationType: 'BENEFICIARY',
+        beneficiaryId: 'ben_1',
+        savingsWalletId: null,
+        priority: 2,
+        enabled: true,
+        beneficiary: { id: 'ben_1', status: 'ACTIVE' },
+        savingsWallet: null,
+      },
+    ]);
+    updateRun.mockReset().mockResolvedValue({});
+    updateItem.mockReset().mockResolvedValue({});
+    getBalance.mockReset().mockResolvedValue(6_000_000n);
+    ensureSavings.mockReset().mockResolvedValue('user:user_1:savings:wal_1');
+    postJournal.mockReset().mockResolvedValue(undefined);
+    initiate.mockReset().mockResolvedValue(undefined);
+    refreshRun.mockReset().mockResolvedValue(undefined);
+
+    service = new SplitEngineService(
+      {
+        splitRun: {
+          findUnique: findRunUnique,
+          findFirst: findRunFirst,
+          create: createRun,
+          update: updateRun,
+        },
+        splitRunItem: { create: createItem, update: updateItem },
+        splitRule: { findMany: findRules },
+        $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
+          callback({
+            splitRun: { create: createRun, update: updateRun },
+            splitRunItem: { create: createItem, update: updateItem },
+            splitRule: { findMany: findRules },
+          }),
+        ),
+      } as unknown as PrismaService,
+      {
+        getBalanceInTransaction: getBalance,
+        ensureSavingsAccount: ensureSavings,
+        postJournal,
+      } as unknown as LedgerService,
+      { initiate, refreshRunStatus: refreshRun } as unknown as TransfersService,
+    );
+  });
+
+  it('plans from the collection balance and executes savings and payouts', async () => {
+    const result = await service.runManual('user_1', 'idem-key-123');
+
+    expect(createRun).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        grossKobo: 6_000_000n,
+        netKobo: 6_000_000n,
+        triggeredBy: 'MANUAL',
+        status: 'PROCESSING',
+      }),
+    });
+
+    const itemData = createItem.mock.calls.map(
+      (call) => (call[0] as { data: { amountKobo: bigint; destinationType: string } }).data,
+    );
+    expect(itemData).toEqual([
+      expect.objectContaining({ destinationType: 'SAVINGS', amountKobo: 1_000_000n }),
+      expect.objectContaining({ destinationType: 'BENEFICIARY', amountKobo: 3_000_000n }),
+    ]);
+
+    expect(postJournal).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ kind: 'SAVINGS_ALLOCATION' }),
+    );
+    expect(initiate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amountKobo: 3_000_000n,
+        beneficiary: expect.objectContaining({ bankCode: '057', accountName: 'ADA OBI' }),
+      }),
+    );
+    expect(refreshRun).toHaveBeenCalledWith('run_1');
+    expect(result.id).toBe('run_1');
+  });
+
+  it('returns the recorded run for a repeated idempotency key', async () => {
+    findRunUnique.mockResolvedValue(run);
+    await service.runManual('user_1', 'idem-key-123');
+    expect(createRun).not.toHaveBeenCalled();
+  });
+
+  it('refuses to run without a collection balance', async () => {
+    getBalance.mockResolvedValue(0n);
+    await expect(service.runManual('user_1', 'idem-key-123')).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(createRun).not.toHaveBeenCalled();
+  });
+
+  it('refuses to run without enabled rules', async () => {
+    findRules.mockResolvedValue([]);
+    await expect(service.runManual('user_1', 'idem-key-123')).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+});

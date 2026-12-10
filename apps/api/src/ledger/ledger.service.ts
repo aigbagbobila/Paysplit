@@ -1,13 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import {
-  collectionAccountCode,
-  PROVIDER_BALANCE,
-  PROVIDER_FEE_EXPENSE,
-  savingsAccountCode,
-} from './postings';
-import { payInJournal } from './postings';
+import { buildJournal, payInJournal } from './postings';
+import type { JournalDraft } from './postings';
+import { collectionAccountCode, savingsAccountCode } from './postings';
 
 export interface PayInLedgerInput {
   payInId: string;
@@ -50,23 +46,33 @@ export class LedgerService {
 
   /** Must run inside the same transaction that creates the pay-in row. */
   async postPayIn(tx: Prisma.TransactionClient, input: PayInLedgerInput): Promise<void> {
-    const collection = collectionAccountCode(input.userId);
+    await this.postJournal(
+      tx,
+      payInJournal({
+        reference: `payin:${input.payInId}`,
+        payInId: input.payInId,
+        occurredAt: input.occurredAt,
+        grossKobo: input.grossKobo,
+        providerFeeKobo: input.providerFeeKobo,
+        netKobo: input.netKobo,
+        collectionAccountCode: collectionAccountCode(input.userId),
+        currency: 'NGN',
+      }),
+    );
+  }
+
+  /**
+   * Resolves every account code in the draft and inserts the journal. A journal
+   * reference is unique, so re-posting the same draft is a no-op.
+   */
+  async postJournal(tx: Prisma.TransactionClient, draft: JournalDraft): Promise<void> {
+    const journal = buildJournal(draft);
+    const codes = [...new Set(journal.postings.map((posting) => posting.accountCode))];
     const accounts = await tx.ledgerAccount.findMany({
-      where: { code: { in: [PROVIDER_BALANCE, PROVIDER_FEE_EXPENSE, collection] } },
+      where: { code: { in: codes } },
       select: { id: true, code: true },
     });
     const byCode = new Map(accounts.map((account) => [account.code, account.id]));
-
-    const journal = payInJournal({
-      reference: `payin:${input.payInId}`,
-      payInId: input.payInId,
-      occurredAt: input.occurredAt,
-      grossKobo: input.grossKobo,
-      providerFeeKobo: input.providerFeeKobo,
-      netKobo: input.netKobo,
-      collectionAccountCode: collection,
-      currency: 'NGN',
-    });
 
     const lines = journal.postings.map((posting) => {
       const accountId = byCode.get(posting.accountCode);
@@ -81,15 +87,33 @@ export class LedgerService {
       };
     });
 
-    await tx.journalEntry.create({
-      data: {
-        kind: journal.kind,
-        reference: journal.reference,
-        occurredAt: journal.occurredAt,
-        metadata: journal.metadata,
-        lines: { create: lines },
-      },
-    });
+    try {
+      await tx.journalEntry.create({
+        data: {
+          kind: journal.kind,
+          reference: journal.reference,
+          occurredAt: journal.occurredAt,
+          metadata: journal.metadata,
+          lines: { create: lines },
+        },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  /** Balance inside a transaction, for run planning that must see one snapshot. */
+  async getBalanceInTransaction(
+    tx: Prisma.TransactionClient,
+    code: string,
+  ): Promise<bigint> {
+    const rows = await tx.$queryRaw<Array<{ balance_kobo: bigint }>>(
+      Prisma.sql`SELECT balance_kobo FROM ledger_account_balances WHERE code = ${code}`,
+    );
+    return rows[0]?.balance_kobo ?? 0n;
   }
 
   /** Derived balances from the ledger view, keyed by account code. */

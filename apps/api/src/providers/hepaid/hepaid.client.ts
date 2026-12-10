@@ -142,6 +142,7 @@ export interface HepaidClient {
     accountNumber: string;
   }): Promise<ResolvedBankAccount>;
   createTransfer(input: CreateTransferInput, idempotencyKey: string): Promise<HepaidTransfer>;
+  getTransfer(reference: string): Promise<HepaidTransfer>;
 }
 
 @Injectable()
@@ -207,6 +208,10 @@ export class HttpHepaidClient implements HepaidClient {
       body: input,
       idempotencyKey,
     });
+  }
+
+  getTransfer(reference: string): Promise<HepaidTransfer> {
+    return this.request<HepaidTransfer>(`/transfers/${encodeURIComponent(reference)}`);
   }
 
   private async request<T>(

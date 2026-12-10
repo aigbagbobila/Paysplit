@@ -3,6 +3,8 @@ import { Prisma } from '@prisma/client';
 import { mapVirtualAccountCredit, PayInMappingError } from '../payins/payin.mapper';
 import { PayInsService } from '../payins/payins.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { TransferMappingError } from '../transfers/transfer.mapper';
+import { TransfersService } from '../transfers/transfers.service';
 
 export interface IncomingWebhookEvent {
   id: string;
@@ -17,6 +19,7 @@ export class WebhookEventsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly payIns: PayInsService,
+    private readonly transfers: TransfersService,
   ) {}
 
   async handle(event: IncomingWebhookEvent): Promise<void> {
@@ -38,7 +41,13 @@ export class WebhookEventsService {
       }));
 
     try {
-      if (event.type === 'virtual_account.credited') {
+      if (event.type === 'transfer.succeeded') {
+        await this.transfers.handleWebhook(event.type, event.data);
+      } else if (event.type === 'transfer.failed') {
+        await this.transfers.handleWebhook(event.type, event.data);
+      } else if (event.type === 'transfer.reversed') {
+        await this.transfers.handleWebhook(event.type, event.data);
+      } else if (event.type === 'virtual_account.credited') {
         const mapped = mapVirtualAccountCredit(event.data);
         await this.payIns.ingestCredit({
           virtualAccountReference: mapped.virtualAccountReference,
@@ -66,7 +75,7 @@ export class WebhookEventsService {
         data: { status: 'FAILED', processedAt: new Date() },
       });
 
-      if (error instanceof PayInMappingError) {
+      if (error instanceof PayInMappingError || error instanceof TransferMappingError) {
         // A permanently invalid payload must not be retried forever.
         this.logger.warn(`Invalid ${event.type} webhook payload: ${error.message}`);
         return;
