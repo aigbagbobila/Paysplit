@@ -68,8 +68,10 @@ async function bootstrap(): Promise<void> {
   );
   SwaggerModule.setup('docs', app, document);
 
-  await app.listen(env.API_PORT);
-  logger.log(`API listening on port ${env.API_PORT} (${env.NODE_ENV})`);
+  // Render/Fly inject PORT; local development uses API_PORT.
+  const port = Number.parseInt(process.env.PORT ?? '', 10) || env.API_PORT;
+  await app.listen(port, '0.0.0.0');
+  logger.log(`API listening on port ${port} (${env.NODE_ENV})`);
 }
 
 void bootstrap();
