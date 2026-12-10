@@ -3,8 +3,8 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: Phase 2 backend (collection accounts, savings wallets, pay-in ingestion).** Test mode
-only — no real money moves. The design and provider contract are in
+**Status: Phase 3 backend (beneficiaries, split rules, preview and schedule).** Test mode only —
+no real money moves. The design and provider contract are in
 [`docs/DESIGN.md`](docs/DESIGN.md). The Next.js app is still the Phase 0 shell (auth, KYC and
 account UI are next).
 
@@ -87,6 +87,38 @@ reports `providerFundsMoved: false`. It is not a provider pay-in: for a real san
 the collection account's Wema number money from Monnify's Bank Simulator. `GET /accounts/collection`
 and the simulator are scoped to the authenticated user.
 
+## Beneficiaries, rules and schedule (Phase 3)
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /banks` | Payout bank list (cached for an hour) |
+| `GET /beneficiaries` | Active recipients, masked account numbers |
+| `POST /beneficiaries` | `{ bankCode, accountNumber, label? }` → provider name enquiry |
+| `PATCH /beneficiaries/:id` | Rename a recipient |
+| `DELETE /beneficiaries/:id` | Archive an unused recipient |
+| `GET /split-rules` | Rules in funding order |
+| `PUT /split-rules` | Replace all rules; array order becomes priority |
+| `POST /split-rules/preview` | Run an unsaved rule set against a salary |
+| `GET /split-schedule` | Current schedule (or `null`) |
+| `PUT /split-schedule` | `{ dayOfMonth: 1–28, enabled }`, Lagos time |
+
+Adding a recipient resolves the account name with HePaid before saving it; the full account
+number is stored for payouts but list/create responses return only the last four digits.
+Re-adding an archived account revives it, and an active duplicate returns
+`409 BENEFICIARY_EXISTS`. Archiving is refused with `409 BENEFICIARY_IN_USE` while an enabled
+rule still points at the recipient.
+
+Rule writes are a single atomic replace, so the stored set is never half-updated. Array order is
+the funding priority; every beneficiary and savings wallet is ownership-checked, and the set is
+validated with the same `validateSplitRules` the engine will use (percentages of gross, total
+≤ 100%, fixed ≥ ₦1, unique priorities). `POST /split-rules/preview` accepts a draft set and a
+`grossKobo` amount, returns per-line `requestedKobo`/`amountKobo`/`status`/`skipReason`, the
+unallocated remainder, and allocator warnings. It does not write anything.
+
+The schedule stores `dayOfMonth`, `enabled`, `nextRunAt` and `Africa/Lagos`. Salary day runs at
+09:00 local time (08:00 UTC); saving recomputes the next occurrence, rolling to the next month
+when this month's run has passed. Days are limited to 1–28 so every month is valid.
+
 ## Prerequisites
 
 - Node.js >= 22
@@ -154,10 +186,12 @@ Current suite:
 
 - `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
   priority shortfall, provider minimum, 500-case property test), state machines.
-- `api` — 71 tests across 13 files: ledger postings and pay-in journal balance, HePaid webhook
+- `api` — 87 tests across 16 files: ledger postings and pay-in journal balance, HePaid webhook
   HMAC (tampering, wrong secret, stale timestamp), credit-event mapping, pay-in idempotency,
-  collection-account gating and duplicate recovery, savings archive rules, env validation, Clerk
-guard and profile mapping, Dojah client, KYC decisions/PII minimisation, disbursement gate.
+  collection-account gating and duplicate recovery, savings archive rules, beneficiary name
+  enquiry/duplicate/archive rules, rule ownership and shared-allocation validation, preview
+  amounts and masking, schedule next-run math, env validation, Clerk guard and profile mapping,
+  Dojah client, KYC decisions/PII minimisation, disbursement gate.
 
 `prisma validate` passes, and the hand-written init migration was compared against Prisma's
 generated SQL: 18 tables, 15 enums, zero column/type differences.
@@ -165,7 +199,7 @@ generated SQL: 18 tables, 15 enums, zero column/type differences.
 Integration tests against a real Postgres (ledger triggers, row locking, concurrency) and
 Playwright flows arrive with Phases 1–5.
 
-## Known limitations (Phase 2)
+## Known limitations (Phase 3)
 
 - **No database has been migrated yet.** `prisma validate` and the offline schema/migration
   comparison pass, but no Postgres was available, so the migrations have not been applied and the
@@ -184,5 +218,7 @@ Playwright flows arrive with Phases 1–5.
   needs shared storage.
 - Figma screens were not supplied, so `apps/web` uses baseline shadcn-compatible tokens in
   `app/globals.css`. Swapping them is a single-file change.
-- No split engine, transfers or beneficiaries yet. Pay-ins land in the collection account and
-  stop there; Phase 3/4 add rules and payouts.
+- No split engine or payouts yet. Pay-ins land in the collection account and stop there, even
+  when rules exist; Phase 4 adds `SplitRun`s and HePaid transfers.
+- Bank list and name enquiry are written against HePaid but have never been called with real
+  credentials.
