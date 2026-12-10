@@ -15,6 +15,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { HepaidModule } from './providers/hepaid/hepaid.module';
 import { SandboxModule } from './sandbox/sandbox.module';
 import { SplitsModule } from './splits/splits.module';
+import { TransfersModule } from './transfers/transfers.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 
 @Module({
@@ -30,6 +31,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     BeneficiariesModule,
     BanksModule,
     SplitsModule,
+    TransfersModule,
     KycModule,
     PayinsModule,
     WebhooksModule,

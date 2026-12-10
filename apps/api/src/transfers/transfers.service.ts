@@ -1,0 +1,384 @@
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { Transfer } from '@prisma/client';
+import { assertTransition, SPLIT_RUN_TRANSITIONS, TRANSFER_TRANSITIONS } from '@paysplit/shared';
+import { randomUUID } from 'node:crypto';
+import { ENV } from '../config/env.module';
+import type { Env } from '../config/env';
+import { LedgerService } from '../ledger/ledger.service';
+import {
+  collectionAccountCode,
+  transferFailedJournal,
+  transferInitiatedJournal,
+  transferReversedJournal,
+} from '../ledger/postings';
+import { PrismaService } from '../prisma/prisma.service';
+import { HEPAID_CLIENT, HepaidError } from '../providers/hepaid/hepaid.client';
+import type { HepaidClient, HepaidTransfer } from '../providers/hepaid/hepaid.client';
+import { mapProviderStatus, mapTransferEvent } from './transfer.mapper';
+import type { MappedTransferStatus } from './transfer.mapper';
+
+export interface TransferView {
+  id: string;
+  providerReference: string;
+  status: Transfer['status'];
+  amountKobo: string;
+  feeKobo: string;
+  attempts: number;
+  failureReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface InitiateTransferInput {
+  userId: string;
+  splitRunId: string;
+  itemId: string;
+  ruleId: string;
+  amountKobo: bigint;
+  beneficiary: { bankCode: string; accountNumber: string; accountName: string };
+}
+
+interface ProviderResult {
+  status: MappedTransferStatus;
+  providerTransferId: string | null;
+  rawStatus: string;
+  failureReason: string | null;
+}
+
+@Injectable()
+export class TransfersService {
+  private readonly logger = new Logger(TransfersService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ledger: LedgerService,
+    @Inject(HEPAID_CLIENT) private readonly hepaid: HepaidClient,
+    @Inject(ENV) private readonly env: Env,
+  ) {}
+
+  /**
+   * Reserves the transfer and posts the initiation journal first, then calls
+   * HePaid. The provider reference and idempotency key are stable, so a retried
+   * call cannot pay twice.
+   */
+  async initiate(input: InitiateTransferInput): Promise<void> {
+    const existing = await this.prisma.transfer.findUnique({
+      where: { splitRunItemId: input.itemId },
+    });
+    if (existing) return;
+
+    if (input.amountKobo <= 0n || input.amountKobo > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error('Transfer amount is out of range');
+    }
+
+    const transferId = randomUUID();
+    const providerReference = `ps_tr_${transferId}`;
+    const feeKobo = this.env.HEPAID_FEE_ESTIMATE_KOBO;
+    const occurredAt = new Date();
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.transfer.create({
+          data: {
+            id: transferId,
+            userId: input.userId,
+            splitRunItemId: input.itemId,
+            providerReference,
+            idempotencyKey: `transfer_${input.itemId}`,
+            amountKobo: input.amountKobo,
+            feeKobo,
+            currency: 'NGN',
+            status: 'PENDING',
+            attempts: 1,
+          },
+        });
+
+        await this.ledger.postJournal(
+          tx,
+          transferInitiatedJournal({
+            reference: `transfer:init:${transferId}`,
+            splitRunId: input.splitRunId,
+            ruleId: input.ruleId,
+            occurredAt,
+            amountKobo: input.amountKobo,
+            providerFeeKobo: feeKobo,
+            collectionAccountCode: collectionAccountCode(input.userId),
+            currency: 'NGN',
+          }),
+        );
+
+        await tx.splitRunItem.update({
+          where: { id: input.itemId },
+          data: { status: 'PROCESSING' },
+        });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return;
+      }
+      throw error;
+    }
+
+    try {
+      const provider = await this.hepaid.createTransfer(
+        {
+          reference: providerReference,
+          amount: Number(input.amountKobo),
+          currency: 'NGN',
+          recipient: {
+            bankCode: input.beneficiary.bankCode,
+            accountNumber: input.beneficiary.accountNumber,
+            accountName: input.beneficiary.accountName,
+          },
+          narration: 'PaySplit salary split',
+          metadata: { userId: input.userId, splitRunId: input.splitRunId },
+        },
+        `transfer_${input.itemId}`,
+      );
+
+      if (provider.fee !== Number(feeKobo)) {
+        this.logger.warn('Provider transfer fee differs from the recorded estimate');
+      }
+
+      await this.applyResult(transferId, this.fromProvider(provider));
+    } catch (error) {
+      await this.handleInitiationError(transferId, providerReference, error);
+    }
+  }
+
+  async handleWebhook(type: string, data: unknown): Promise<void> {
+    const event = mapTransferEvent(type, data);
+    const transfer = await this.prisma.transfer.findUnique({
+      where: { providerReference: event.reference },
+      select: { id: true },
+    });
+    if (!transfer) {
+      this.logger.warn('Transfer webhook for an unknown reference');
+      return;
+    }
+
+    await this.applyResult(transfer.id, {
+      status: event.status,
+      providerTransferId: event.providerTransferId,
+      rawStatus: event.rawStatus,
+      failureReason: event.failureReason,
+    });
+  }
+
+  async refreshForUser(userId: string, transferId: string): Promise<TransferView> {
+    const transfer = await this.prisma.transfer.findFirst({
+      where: { id: transferId, userId },
+    });
+    if (!transfer) throw new NotFoundException('Transfer not found');
+
+    try {
+      const provider = await this.hepaid.getTransfer(transfer.providerReference);
+      await this.applyResult(transfer.id, this.fromProvider(provider));
+    } catch (error) {
+      if (!(error instanceof HepaidError)) throw error;
+      this.logger.warn('Transfer refresh failed; keeping the current status');
+    }
+
+    const updated = await this.prisma.transfer.findUniqueOrThrow({ where: { id: transfer.id } });
+    return this.toView(updated);
+  }
+
+  /** Recomputes the parent run from its items; safe to call repeatedly. */
+  async refreshRunStatus(splitRunId: string): Promise<void> {
+    const run = await this.prisma.splitRun.findUnique({
+      where: { id: splitRunId },
+      include: { items: { select: { status: true, amountKobo: true } } },
+    });
+    if (!run) return;
+
+    const items = run.items;
+    const inFlight = items.some(
+      (item) => item.status === 'PENDING' || item.status === 'PROCESSING',
+    );
+    const failures = items.some(
+      (item) => item.status === 'FAILED' || item.status === 'REVERSED',
+    );
+    const successes = items.some((item) => item.status === 'SUCCEEDED');
+
+    let next: 'PROCESSING' | 'COMPLETED' | 'PARTIALLY_COMPLETED' | 'FAILED';
+    if (inFlight) next = 'PROCESSING';
+    else if (failures && successes) next = 'PARTIALLY_COMPLETED';
+    else if (failures) next = 'FAILED';
+    else next = 'COMPLETED';
+
+    try {
+      assertTransition('split run', SPLIT_RUN_TRANSITIONS, run.status, next);
+    } catch {
+      this.logger.warn('Ignoring an illegal split run transition');
+      return;
+    }
+
+    const allocated = items
+      .filter((item) => item.status !== 'SKIPPED')
+      .reduce((total, item) => total + item.amountKobo, 0n);
+    const terminal = next !== 'PROCESSING';
+
+    await this.prisma.splitRun.update({
+      where: { id: run.id },
+      data: {
+        status: next,
+        allocatedKobo: allocated,
+        remainderKobo: run.grossKobo - allocated,
+        ...(terminal ? { finishedAt: new Date() } : {}),
+      },
+    });
+  }
+
+  private fromProvider(provider: HepaidTransfer): ProviderResult {
+    return {
+      status: mapProviderStatus(provider.status),
+      providerTransferId: provider.id,
+      rawStatus: provider.status,
+      failureReason: provider.failureReason,
+    };
+  }
+
+  private async applyResult(transferId: string, result: ProviderResult): Promise<void> {
+    const current = await this.prisma.transfer.findUnique({
+      where: { id: transferId },
+      include: { splitRunItem: { select: { splitRunId: true, ruleId: true } } },
+    });
+    if (!current) return;
+
+    try {
+      assertTransition('transfer', TRANSFER_TRANSITIONS, current.status, result.status);
+    } catch {
+      // An out-of-order or duplicate webhook must not corrupt the record.
+      this.logger.warn('Ignoring an illegal transfer transition');
+      return;
+    }
+
+    const occurredAt = new Date();
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.transfer.update({
+          where: { id: current.id },
+          data: {
+            status: result.status,
+            providerTransferId: result.providerTransferId,
+            rawStatus: result.rawStatus,
+            failureReason: result.failureReason,
+            nextRetryAt: null,
+          },
+        });
+
+        if (result.status === 'FAILED') {
+          await this.ledger.postJournal(
+            tx,
+            transferFailedJournal({
+              reference: `transfer:failed:${current.id}`,
+              splitRunId: current.splitRunItem.splitRunId,
+              ruleId: current.splitRunItem.ruleId,
+              occurredAt,
+              amountKobo: current.amountKobo,
+              providerFeeKobo: current.feeKobo,
+              collectionAccountCode: collectionAccountCode(current.userId),
+              currency: 'NGN',
+            }),
+          );
+          await tx.splitRunItem.update({
+            where: { id: current.splitRunItemId },
+            data: { status: 'FAILED' },
+          });
+        } else if (result.status === 'REVERSED') {
+          if (current.status !== 'REVERSED') {
+            await this.ledger.postJournal(
+              tx,
+              transferReversedJournal({
+                reference: `transfer:reversed:${current.id}`,
+                splitRunId: current.splitRunItem.splitRunId,
+                ruleId: current.splitRunItem.ruleId,
+                occurredAt,
+                amountKobo: current.amountKobo,
+                providerFeeKobo: current.feeKobo,
+                collectionAccountCode: collectionAccountCode(current.userId),
+                currency: 'NGN',
+              }),
+            );
+          }
+          await tx.splitRunItem.update({
+            where: { id: current.splitRunItemId },
+            data: { status: 'REVERSED' },
+          });
+        } else if (result.status === 'SUCCEEDED') {
+          await tx.splitRunItem.update({
+            where: { id: current.splitRunItemId },
+            data: { status: 'SUCCEEDED' },
+          });
+        }
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        // Journal already posted by an earlier delivery.
+      } else {
+        throw error;
+      }
+    }
+
+    await this.refreshRunStatus(current.splitRunItem.splitRunId);
+  }
+
+  private async handleInitiationError(
+    transferId: string,
+    providerReference: string,
+    error: unknown,
+  ): Promise<void> {
+    if (error instanceof HepaidError) {
+      if (error.code === 'duplicate_reference' || error.httpStatus === 409) {
+        try {
+          const provider = await this.hepaid.getTransfer(providerReference);
+          await this.applyResult(transferId, this.fromProvider(provider));
+          return;
+        } catch {
+          // Fall through to the retry path.
+        }
+      }
+
+      if (
+        error.httpStatus >= 400 &&
+        error.httpStatus < 500 &&
+        error.httpStatus !== 409 &&
+        error.httpStatus !== 429
+      ) {
+        await this.applyResult(transferId, {
+          status: 'FAILED',
+          providerTransferId: null,
+          rawStatus: 'Rejected',
+          failureReason: error.code,
+        });
+        return;
+      }
+    }
+
+    // Unknown outcome: keep PROCESSING and let the poller reconcile. The money
+    // is not reversed on a timeout, because the transfer may still succeed.
+    await this.prisma.transfer.update({
+      where: { id: transferId },
+      data: {
+        rawStatus: 'provider_unavailable',
+        nextRetryAt: new Date(Date.now() + 60_000),
+      },
+    });
+    this.logger.warn('Transfer outcome unknown; left PROCESSING for reconciliation');
+  }
+
+  private toView(transfer: Transfer): TransferView {
+    return {
+      id: transfer.id,
+      providerReference: transfer.providerReference,
+      status: transfer.status,
+      amountKobo: transfer.amountKobo.toString(),
+      feeKobo: transfer.feeKobo.toString(),
+      attempts: transfer.attempts,
+      failureReason: transfer.failureReason,
+      createdAt: transfer.createdAt,
+      updatedAt: transfer.updatedAt,
+    };
+  }
+}

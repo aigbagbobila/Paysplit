@@ -3,10 +3,9 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: Phase 3 backend (beneficiaries, split rules, preview and schedule).** Test mode only —
-no real money moves. The design and provider contract are in
-[`docs/DESIGN.md`](docs/DESIGN.md). The Next.js app is still the Phase 0 shell (auth, KYC and
-account UI are next).
+**Status: Phase 4 backend (split engine and HePaid payouts).** Test mode only — no real money
+moves. The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md). The Next.js
+app is still the Phase 0 shell (auth, KYC and account UI are next).
 
 ## Stack
 
@@ -119,6 +118,42 @@ The schedule stores `dayOfMonth`, `enabled`, `nextRunAt` and `Africa/Lagos`. Sal
 09:00 local time (08:00 UTC); saving recomputes the next occurrence, rolling to the next month
 when this month's run has passed. Days are limited to 1–28 so every month is valid.
 
+## Split engine and payouts (Phase 4)
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /splits/run` | Split the current collection balance; requires `Idempotency-Key` and VERIFIED KYC |
+| `GET /splits/runs` | Recent runs with item and transfer statuses |
+| `GET /splits/runs/:id` | One run |
+| `POST /transfers/:id/refresh` | Poll HePaid for a transfer and apply the result |
+
+A manual run snapshots the collection balance, loads the enabled rules, and runs the same
+`allocate` used by preview. It creates a `SplitRun` plus one item per rule inside a serializable
+transaction, then executes the items: savings destinations move money by an internal ledger
+entry (`collection` → `savings:<wallet>`), and beneficiary destinations create a HePaid transfer.
+Skipped lines are recorded with their reason, and the unallocated remainder stays in the
+collection account. Array order from the rule builder is the funding order.
+
+The run cycle key is derived from the user and the `Idempotency-Key`, so retries return the same
+run instead of paying twice. Runs are serialized per user in-process, and the database's
+negative-balance trigger remains the backstop.
+
+Transfers are written before the provider call: a `PENDING` transfer row, the initiation journal
+(debit collection + fee expense, credit provider balance) and the item's `PROCESSING` state are
+committed first. The provider reference and idempotency key are derived from the item id, so a
+retry cannot double-pay. Results apply through the shared transfer state machine:
+
+| Provider result | Transfer | Item | Ledger |
+| --- | --- | --- | --- |
+| `Succeeded` | `SUCCEEDED` | `SUCCEEDED` | unchanged (already posted) |
+| `Failed` | `FAILED` | `FAILED` | principal + fee returned to collection/fee expense |
+| `Reversed` | `REVERSED` | `REVERSED` | principal returned; fee stays spent |
+| timeout / 5xx | stays `PROCESSING` | `PROCESSING` | none — never reverse an unknown outcome |
+
+`transfer.succeeded`, `transfer.failed` and `transfer.reversed` webhooks reuse the same path, and
+illegal or out-of-order transitions are ignored. Run status is recomputed from its items
+(`COMPLETED`, `PARTIALLY_COMPLETED`, `FAILED`, or still `PROCESSING`).
+
 ## Prerequisites
 
 - Node.js >= 22
@@ -186,12 +221,13 @@ Current suite:
 
 - `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
   priority shortfall, provider minimum, 500-case property test), state machines.
-- `api` — 87 tests across 16 files: ledger postings and pay-in journal balance, HePaid webhook
+- `api` — 99 tests across 19 files: ledger postings and pay-in journal balance, HePaid webhook
   HMAC (tampering, wrong secret, stale timestamp), credit-event mapping, pay-in idempotency,
   collection-account gating and duplicate recovery, savings archive rules, beneficiary name
   enquiry/duplicate/archive rules, rule ownership and shared-allocation validation, preview
-  amounts and masking, schedule next-run math, env validation, Clerk guard and profile mapping,
-  Dojah client, KYC decisions/PII minimisation, disbursement gate.
+  amounts and masking, schedule next-run math, split-run planning and idempotency, transfer
+  mapping, failure/reversal journals and run aggregation, env validation, Clerk guard and profile
+  mapping, Dojah client, KYC decisions/PII minimisation, disbursement gate.
 
 `prisma validate` passes, and the hand-written init migration was compared against Prisma's
 generated SQL: 18 tables, 15 enums, zero column/type differences.
@@ -199,7 +235,7 @@ generated SQL: 18 tables, 15 enums, zero column/type differences.
 Integration tests against a real Postgres (ledger triggers, row locking, concurrency) and
 Playwright flows arrive with Phases 1–5.
 
-## Known limitations (Phase 3)
+## Known limitations (Phase 4)
 
 - **No database has been migrated yet.** `prisma validate` and the offline schema/migration
   comparison pass, but no Postgres was available, so the migrations have not been applied and the
@@ -218,7 +254,14 @@ Playwright flows arrive with Phases 1–5.
   needs shared storage.
 - Figma screens were not supplied, so `apps/web` uses baseline shadcn-compatible tokens in
   `app/globals.css`. Swapping them is a single-file change.
-- No split engine or payouts yet. Pay-ins land in the collection account and stop there, even
-  when rules exist; Phase 4 adds `SplitRun`s and HePaid transfers.
+- **Split runs are manual.** A pay-in webhook records the credit but does not start a run yet;
+  the user or demo triggers `POST /splits/run`. Automatic split-after-pay-in is Phase 5.
+- **Transfer fee is an estimate.** The initiation journal uses `HEPAID_FEE_ESTIMATE_KOBO`; the
+  provider's actual fee is logged when it differs but not reconciled, so the platform fee float
+  can drift.
+- **No retry worker.** An unknown provider outcome stays `PROCESSING` with `nextRetryAt` set;
+  `POST /transfers/:id/refresh` reconciles it manually. pg-boss scheduling is not installed.
+- **The per-user run lock is in-process.** Multiple API instances could plan concurrently; the
+  database's negative-balance trigger is the only cross-instance protection.
 - Bank list and name enquiry are written against HePaid but have never been called with real
   credentials.
