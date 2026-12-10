@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build shared package
+        run: pnpm --filter @paysplit/shared build
+
+      - run: pnpm typecheck
+
+      - run: pnpm lint
+
+      - run: pnpm --filter @paysplit/api db:validate
+
+      - run: pnpm test
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://paysplit:paysplit@localhost:5432/paysplit
+          DIRECT_DATABASE_URL: postgresql://paysplit:paysplit@localhost:5432/paysplit
+          CLERK_SECRET_KEY: sk_test_ci
+          CLERK_JWKS_URL: https://example.invalid/.well-known/jwks.json
+          HEPAID_SECRET_KEY: hp_test_sk_ci
+          HEPAID_WEBHOOK_SECRET: whsec_ci
+          DOJAH_APP_ID: dojah_ci
+          DOJAH_SECRET_KEY: dojah_ci
+          SMTP_HOST: localhost
+          SMTP_USER: ci
+          SMTP_PASS: ci
+          SMTP_FROM: ci@example.invalid
+          INTERNAL_TICK_SECRET: ci-internal-secret
