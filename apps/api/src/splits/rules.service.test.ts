@@ -17,6 +17,7 @@ const wallet = { id: 'wal_1', name: 'Rent' };
 
 const drafts: RuleDraft[] = [
   {
+    name: 'Rent',
     kind: 'FIXED',
     fixedAmountKobo: 10_000n,
     destinationType: 'SAVINGS',
@@ -24,6 +25,7 @@ const drafts: RuleDraft[] = [
     enabled: true,
   },
   {
+    name: 'Mother support',
     kind: 'PERCENT',
     percentBps: 1000,
     destinationType: 'BENEFICIARY',

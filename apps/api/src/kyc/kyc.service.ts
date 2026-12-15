@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import type { KycStatus } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +14,7 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { DOJAH_CLIENT, DojahError } from './dojah.client';
-import type { DojahClient } from './dojah.client';
+import type { DojahClient, KycIdType } from './dojah.client';
 import type { KycSubmission } from './kyc.dto';
 
 export interface KycSummary {
@@ -23,6 +24,12 @@ export interface KycSummary {
   failureReason: string | null;
   submittedAt: Date | null;
   decidedAt: Date | null;
+}
+
+export interface KycOptionsView {
+  supported: Array<{ idType: KycIdType; label: string; country: string }>;
+  unsupported: Array<{ idType: 'PASSPORT' | 'DRIVERS_LICENCE'; label: string; reason: string }>;
+  livenessRequired: true;
 }
 
 /** Dojah returns probability as 0–1 or 0–100; store a 0–100 percentage. */
@@ -43,6 +50,28 @@ export class KycService {
     private readonly accounts: AccountsService,
     private readonly notifications: NotificationsService,
   ) {}
+
+  getOptions(): KycOptionsView {
+    return {
+      supported: [
+        { idType: 'BVN', label: 'Bank Verification Number (BVN)', country: 'NG' },
+        { idType: 'NIN', label: 'National Identification Number (NIN)', country: 'NG' },
+      ],
+      unsupported: [
+        {
+          idType: 'PASSPORT',
+          label: 'International passport',
+          reason: 'NOT_SUPPORTED_YET',
+        },
+        {
+          idType: 'DRIVERS_LICENCE',
+          label: "Driver's licence",
+          reason: 'NOT_SUPPORTED_YET',
+        },
+      ],
+      livenessRequired: true,
+    };
+  }
 
   async getStatus(userId: string): Promise<KycSummary> {
     const row = await this.prisma.kycVerification.findUnique({ where: { userId } });
@@ -67,6 +96,16 @@ export class KycService {
   }
 
   async submit(userId: string, input: KycSubmission): Promise<KycSummary> {
+    if (input.idType !== 'BVN' && input.idType !== 'NIN') {
+      throw new UnprocessableEntityException({
+        code: 'KYC_ID_TYPE_NOT_SUPPORTED',
+        message:
+          input.idType === 'PASSPORT'
+            ? 'International passport verification is not supported yet. Use BVN or NIN.'
+            : "Driver's licence verification is not supported yet. Use BVN or NIN.",
+      });
+    }
+    const idType: KycIdType = input.idType;
     const existing = await this.prisma.kycVerification.findUnique({ where: { userId } });
     if (existing?.status === 'VERIFIED') {
       throw new ConflictException({
@@ -85,7 +124,7 @@ export class KycService {
         userId,
         provider: 'dojah',
         providerReference: `kyc_${randomUUID()}`,
-        idType: input.idType,
+        idType,
         idLast4,
         status: 'PENDING',
         submittedAt,
@@ -93,7 +132,7 @@ export class KycService {
       update: {
         provider: 'dojah',
         providerReference: `kyc_${randomUUID()}`,
-        idType: input.idType,
+        idType,
         idLast4,
         status: 'PENDING',
         selfieMatchScore: null,
@@ -141,7 +180,7 @@ export class KycService {
       });
       return {
         status: rejected.status,
-        idType: input.idType,
+        idType,
         idLast4: rejected.idLast4,
         failureReason: rejected.failureReason,
         submittedAt: rejected.submittedAt,
@@ -153,7 +192,7 @@ export class KycService {
     let result;
     try {
       result = await this.dojah.verify({
-        idType: input.idType,
+        idType,
         idNumber: input.idNumber,
         selfieImageBase64: input.selfieImage,
       });
@@ -180,7 +219,7 @@ export class KycService {
       action: status === 'VERIFIED' ? 'KYC_VERIFIED' : 'KYC_FAILED',
       entityType: 'kyc_verification',
       entityId: updated.id,
-      after: { status, idType: input.idType, provider: 'dojah' },
+      after: { status, idType, provider: 'dojah' },
     });
 
     await this.notifications.notify({
@@ -199,7 +238,7 @@ export class KycService {
       // non-fatal: the user can retry from the accounts screen.
       try {
         await this.accounts.provision(userId, {
-          idType: input.idType,
+          idType,
           idNumber: input.idNumber,
         });
       } catch {
@@ -209,7 +248,7 @@ export class KycService {
 
     return {
       status: updated.status,
-      idType: input.idType,
+      idType,
       idLast4: updated.idLast4,
       failureReason: updated.failureReason,
       submittedAt: updated.submittedAt,

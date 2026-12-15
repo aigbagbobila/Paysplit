@@ -10,6 +10,7 @@ import { nextRunAt } from './schedule';
 
 export interface RuleView {
   id: string;
+  name: string;
   kind: RuleKind;
   fixedAmountKobo: string | null;
   percentBps: number | null;
@@ -28,11 +29,18 @@ export interface RuleView {
 
 export interface PreviewLineView {
   ruleId: string;
+  ruleName: string;
   priority: number;
   kind: RuleKind;
   destinationType: DestinationType;
   destination:
-    | { type: 'BENEFICIARY'; id: string; label: string; bankName: string; maskedAccountNumber: string }
+    | {
+        type: 'BENEFICIARY';
+        id: string;
+        label: string;
+        bankName: string;
+        maskedAccountNumber: string;
+      }
     | { type: 'SAVINGS'; id: string; name: string };
   requestedKobo: string;
   amountKobo: string;
@@ -110,6 +118,7 @@ export class RulesService {
 
     return rows.map((row) => ({
       id: row.id,
+      name: row.name,
       kind: row.kind,
       fixedAmountKobo: row.fixedAmountKobo?.toString() ?? null,
       percentBps: row.percentBps,
@@ -139,6 +148,7 @@ export class RulesService {
       await tx.splitRule.createMany({
         data: resolved.map((rule) => ({
           userId,
+          name: rule.draft.name.trim(),
           kind: rule.draft.kind,
           fixedAmountKobo: rule.draft.kind === 'FIXED' ? rule.draft.fixedAmountKobo : null,
           percentBps: rule.draft.kind === 'PERCENT' ? rule.draft.percentBps : null,
@@ -188,6 +198,7 @@ export class RulesService {
         const rule = byRuleId.get(line.ruleId);
         return {
           ruleId: line.ruleId,
+          ruleName: rule?.draft.name ?? 'Unknown rule',
           priority: line.priority,
           kind: line.kind,
           destinationType: line.destinationType,

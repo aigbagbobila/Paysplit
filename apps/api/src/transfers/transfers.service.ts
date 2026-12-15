@@ -286,7 +286,9 @@ export class TransfersService {
         '',
         `Amount: ${formatKobo(BigInt(transfer.amountKobo))}`,
         `Fee: ${formatKobo(BigInt(transfer.feeKobo))}`,
-        transfer.failureReason ? `Failure reason: ${transfer.failureReason}` : 'Failure reason: none',
+        transfer.failureReason
+          ? `Failure reason: ${transfer.failureReason}`
+          : 'Failure reason: none',
         '',
         transfer.beneficiary
           ? `Recipient: ${transfer.beneficiary.label} - ${transfer.beneficiary.resolvedAccountName}`
@@ -330,9 +332,7 @@ export class TransfersService {
     const inFlight = items.some(
       (item) => item.status === 'PENDING' || item.status === 'PROCESSING',
     );
-    const failures = items.some(
-      (item) => item.status === 'FAILED' || item.status === 'REVERSED',
-    );
+    const failures = items.some((item) => item.status === 'FAILED' || item.status === 'REVERSED');
     const successes = items.some((item) => item.status === 'SUCCEEDED');
 
     let next: 'PROCESSING' | 'COMPLETED' | 'PARTIALLY_COMPLETED' | 'FAILED';
@@ -341,11 +341,16 @@ export class TransfersService {
     else if (failures) next = 'FAILED';
     else next = 'COMPLETED';
 
+    if (run.status === next) {
+      return next;
+    }
+
     try {
       assertTransition('split run', SPLIT_RUN_TRANSITIONS, run.status, next);
     } catch {
-      this.logger.warn('Ignoring an illegal split run transition');
-      return null;
+      // A late reversal after a run is already terminal is reflected on the
+      // item/transfer; do not log a spurious transition warning.
+      return run.status;
     }
 
     const allocated = items
@@ -367,10 +372,22 @@ export class TransfersService {
       const amount = formatKobo(run.grossKobo);
       const message =
         next === 'COMPLETED'
-          ? { type: 'SPLIT_COMPLETED' as const, title: 'Salary split complete', body: `${amount} was split according to your rules.` }
+          ? {
+              type: 'SPLIT_COMPLETED' as const,
+              title: 'Salary split complete',
+              body: `${amount} was split according to your rules.`,
+            }
           : next === 'PARTIALLY_COMPLETED'
-            ? { type: 'SPLIT_PARTIALLY_COMPLETED' as const, title: 'Some payments failed', body: `We split ${amount}, but one or more payouts failed. Failed amounts are back in your collection account.` }
-            : { type: 'SPLIT_FAILED' as const, title: 'Split could not complete', body: `We could not pay out ${amount}. The money remains in your collection account.` };
+            ? {
+                type: 'SPLIT_PARTIALLY_COMPLETED' as const,
+                title: 'Some payments failed',
+                body: `We split ${amount}, but one or more payouts failed. Failed amounts are back in your collection account.`,
+              }
+            : {
+                type: 'SPLIT_FAILED' as const,
+                title: 'Split could not complete',
+                body: `We could not pay out ${amount}. The money remains in your collection account.`,
+              };
 
       await this.notifications.notify({
         userId: run.userId,
@@ -400,9 +417,14 @@ export class TransfersService {
   private async applyResult(transferId: string, result: ProviderResult): Promise<void> {
     const current = await this.prisma.transfer.findUnique({
       where: { id: transferId },
-      include: { splitRunItem: { select: { splitRunId: true, ruleId: true } } },
+      include: { splitRunItem: { select: { splitRunId: true, sourceRuleId: true } } },
     });
     if (!current) return;
+
+    if (current.status === result.status) {
+      await this.refreshRunStatus(current.splitRunItem.splitRunId);
+      return;
+    }
 
     try {
       assertTransition('transfer', TRANSFER_TRANSITIONS, current.status, result.status);
@@ -415,10 +437,13 @@ export class TransfersService {
     const occurredAt = new Date();
     const effectiveFee = result.feeKobo ?? current.feeKobo;
     const feeDiff = effectiveFee - current.feeKobo;
+    let applied = false;
     try {
       await this.prisma.$transaction(async (tx) => {
-        await tx.transfer.update({
-          where: { id: current.id },
+        // Conditional claim: if another worker/webhook already moved this
+        // transfer, do nothing (prevents duplicate journals/notifications).
+        const updated = await tx.transfer.updateMany({
+          where: { id: current.id, status: current.status },
           data: {
             status: result.status,
             providerTransferId: result.providerTransferId,
@@ -426,11 +451,11 @@ export class TransfersService {
             failureReason: result.failureReason,
             feeKobo: effectiveFee,
             nextRetryAt:
-              result.status === 'PROCESSING'
-                ? new Date(occurredAt.getTime() + 60_000)
-                : null,
+              result.status === 'PROCESSING' ? new Date(occurredAt.getTime() + 60_000) : null,
           },
         });
+        if (updated.count === 0) return;
+        applied = true;
 
         if (feeDiff !== 0n) {
           // Append-only correcting entry for actual vs estimated provider fee.
@@ -452,7 +477,7 @@ export class TransfersService {
             transferFailedJournal({
               reference: `transfer:failed:${current.id}`,
               splitRunId: current.splitRunItem.splitRunId,
-              ruleId: current.splitRunItem.ruleId,
+              ruleId: current.splitRunItem.sourceRuleId,
               occurredAt,
               amountKobo: current.amountKobo,
               providerFeeKobo: effectiveFee,
@@ -471,7 +496,7 @@ export class TransfersService {
               transferReversedJournal({
                 reference: `transfer:reversed:${current.id}`,
                 splitRunId: current.splitRunItem.splitRunId,
-                ruleId: current.splitRunItem.ruleId,
+                ruleId: current.splitRunItem.sourceRuleId,
                 occurredAt,
                 amountKobo: current.amountKobo,
                 providerFeeKobo: current.feeKobo,
@@ -498,6 +523,8 @@ export class TransfersService {
         throw error;
       }
     }
+
+    if (!applied) return;
 
     await this.refreshRunStatus(current.splitRunItem.splitRunId);
 

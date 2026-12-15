@@ -55,6 +55,8 @@ export interface SplitRunView {
   createdAt: Date;
   items: Array<{
     id: string;
+    ruleId: string;
+    ruleName: string;
     priority: number;
     destinationType: DestinationType;
     requestedKobo: string;
@@ -350,11 +352,11 @@ export class SplitEngineService {
             data: {
               splitRunId: run.id,
               ruleId: rule.id,
+              sourceRuleId: rule.id,
+              ruleName: rule.name,
               destinationType: rule.destinationType,
-              beneficiaryId:
-                rule.destinationType === 'BENEFICIARY' ? rule.beneficiaryId : null,
-              savingsWalletId:
-                rule.destinationType === 'SAVINGS' ? rule.savingsWalletId : null,
+              beneficiaryId: rule.destinationType === 'BENEFICIARY' ? rule.beneficiaryId : null,
+              savingsWalletId: rule.destinationType === 'SAVINGS' ? rule.savingsWalletId : null,
               priority: rule.priority,
               requestedKobo: line.requestedKobo,
               amountKobo: line.amountKobo,
@@ -383,21 +385,44 @@ export class SplitEngineService {
         if (item.destinationType === 'SAVINGS') {
           await this.executeSavings(userId, run.id, item);
         } else if (item.beneficiary) {
-          await this.transfers.initiate({
-            userId,
-            splitRunId: run.id,
-            itemId: item.id,
-            ruleId: item.ruleId,
-            amountKobo: item.amountKobo,
-            beneficiary: {
-              bankCode: item.beneficiary.bankCode,
-              accountNumber: item.beneficiary.accountNumber,
-              accountName: item.beneficiary.resolvedAccountName,
-            },
+          // Atomically claim the item so concurrent executors cannot both
+          // call the provider (or log a spurious pending warning).
+          const claimed = await this.prisma.splitRunItem.updateMany({
+            where: { id: item.id, status: 'PENDING' },
+            data: { status: 'PROCESSING' },
           });
+          if (claimed.count === 0) continue;
+          try {
+            await this.transfers.initiate({
+              userId,
+              splitRunId: run.id,
+              itemId: item.id,
+              ruleId: item.sourceRuleId,
+              amountKobo: item.amountKobo,
+              beneficiary: {
+                bankCode: item.beneficiary.bankCode,
+                accountNumber: item.beneficiary.accountNumber,
+                accountName: item.beneficiary.resolvedAccountName,
+              },
+            });
+          } catch (error) {
+            // If no transfer row was created, release the claim so another
+            // attempt can retry; never leave a PENDING item silently stuck.
+            const existing = await this.prisma.transfer.findUnique({
+              where: { splitRunItemId: item.id },
+              select: { id: true },
+            });
+            if (!existing) {
+              await this.prisma.splitRunItem.updateMany({
+                where: { id: item.id, status: 'PROCESSING' },
+                data: { status: 'PENDING' },
+              });
+            }
+            throw error;
+          }
         }
       } catch {
-        this.logger.warn('Split item failed to execute and stays pending');
+        this.logger.warn('Split item execution deferred for retry');
       }
     }
 
@@ -409,24 +434,30 @@ export class SplitEngineService {
     runId: string,
     item: {
       id: string;
-      ruleId: string;
+      sourceRuleId: string;
       amountKobo: bigint;
       savingsWalletId: string | null;
     },
   ): Promise<void> {
     if (!item.savingsWalletId) return;
+    const walletId = item.savingsWalletId;
 
     await this.prisma.$transaction(async (tx) => {
-      await this.ledger.ensureSavingsAccount(userId, item.savingsWalletId as string, tx);
+      const claimed = await tx.splitRunItem.updateMany({
+        where: { id: item.id, status: 'PENDING' },
+        data: { status: 'PROCESSING' },
+      });
+      if (claimed.count === 0) return;
+      await this.ledger.ensureSavingsAccount(userId, walletId, tx);
       await this.ledger.postJournal(
         tx,
         savingsAllocationJournal({
-          reference: splitItemReference(runId, item.ruleId),
+          reference: splitItemReference(runId, item.sourceRuleId),
           splitRunId: runId,
           occurredAt: new Date(),
           amountKobo: item.amountKobo,
           collectionAccountCode: collectionAccountCode(userId),
-          savingsAccountCode: savingsAccountCode(userId, item.savingsWalletId as string),
+          savingsAccountCode: savingsAccountCode(userId, walletId),
           currency: 'NGN',
         }),
       );
@@ -458,6 +489,8 @@ export class SplitEngineService {
       createdAt: run.createdAt,
       items: run.items.map((item) => ({
         id: item.id,
+        ruleId: item.sourceRuleId,
+        ruleName: item.ruleName,
         priority: item.priority,
         destinationType: item.destinationType,
         requestedKobo: item.requestedKobo.toString(),

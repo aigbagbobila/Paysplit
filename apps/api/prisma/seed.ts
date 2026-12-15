@@ -20,8 +20,20 @@ const DEMO = {
 } as const;
 
 const WALLETS = [
-  { id: 'a1111111-1111-4111-8111-111111111111', name: 'Rent' },
-  { id: 'a2222222-2222-4222-8222-222222222222', name: 'Emergency fund' },
+  {
+    id: 'a1111111-1111-4111-8111-111111111111',
+    name: 'Rent',
+    type: 'BILLS' as const,
+    purpose: 'Monthly rent',
+    targetKobo: 5_000_000n,
+  },
+  {
+    id: 'a2222222-2222-4222-8222-222222222222',
+    name: 'Emergency fund',
+    type: 'GOAL' as const,
+    purpose: 'Six months of expenses',
+    targetKobo: 30_000_000n,
+  },
 ];
 
 const BENEFICIARIES = [
@@ -66,8 +78,23 @@ async function main(): Promise<void> {
       email: DEMO.email,
       fullName: DEMO.fullName,
       onboardingStatus: 'COMPLETE',
+      onboardingStep: 'COMPLETE',
+      employerName: 'Monnify Demo Ltd',
+      expectedSalaryKobo: DEMO.grossKobo,
+      expectedPayday: 25,
+      verificationCountry: 'NG',
+      verificationLocation: 'Lagos',
     },
-    update: { email: DEMO.email, fullName: DEMO.fullName },
+    update: {
+      email: DEMO.email,
+      fullName: DEMO.fullName,
+      onboardingStep: 'COMPLETE',
+      employerName: 'Monnify Demo Ltd',
+      expectedSalaryKobo: DEMO.grossKobo,
+      expectedPayday: 25,
+      verificationCountry: 'NG',
+      verificationLocation: 'Lagos',
+    },
   });
 
   await prisma.kycVerification.upsert({
@@ -132,9 +159,18 @@ async function main(): Promise<void> {
         id: wallet.id,
         userId: user.id,
         name: wallet.name,
+        type: wallet.type,
+        purpose: wallet.purpose,
+        targetKobo: wallet.targetKobo,
         ledgerAccountId: account.id,
       },
-      update: { name: wallet.name, archivedAt: null },
+      update: {
+        name: wallet.name,
+        type: wallet.type,
+        purpose: wallet.purpose,
+        targetKobo: wallet.targetKobo,
+        archivedAt: null,
+      },
     });
   }
 
@@ -165,6 +201,7 @@ async function main(): Promise<void> {
     data: [
       {
         userId: user.id,
+        name: 'Rent',
         kind: 'FIXED',
         fixedAmountKobo: 5_000_000n,
         destinationType: 'SAVINGS',
@@ -173,6 +210,7 @@ async function main(): Promise<void> {
       },
       {
         userId: user.id,
+        name: 'Mother support',
         kind: 'FIXED',
         fixedAmountKobo: 10_000_000n,
         destinationType: 'BENEFICIARY',
@@ -181,6 +219,7 @@ async function main(): Promise<void> {
       },
       {
         userId: user.id,
+        name: 'Brother 10%',
         kind: 'PERCENT',
         percentBps: 1000,
         destinationType: 'BENEFICIARY',
@@ -189,6 +228,7 @@ async function main(): Promise<void> {
       },
       {
         userId: user.id,
+        name: 'Emergency 10%',
         kind: 'PERCENT',
         percentBps: 1000,
         destinationType: 'SAVINGS',

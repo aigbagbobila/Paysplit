@@ -19,6 +19,18 @@ enum KycStatus {
   FAILED
 }
 
+enum OnboardingStep {
+  IDENTITY
+  FINANCIAL_SETUP
+  COMPLETE
+}
+
+enum WalletType {
+  SAVINGS
+  BILLS
+  GOAL
+}
+
 enum CollectionAccountStatus {
   PENDING
   ACTIVE
@@ -120,8 +132,14 @@ model User {
   email            String    @unique
   fullName         String?   @map("full_name")
   phone            String?
-  onboardingStatus String    @default("PENDING") @map("onboarding_status")
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  onboardingStatus      String         @default("PENDING") @map("onboarding_status")
+  onboardingStep        OnboardingStep @default(IDENTITY) @map("onboarding_step")
+  employerName          String?        @map("employer_name")
+  expectedSalaryKobo    BigInt?        @map("expected_salary_kobo")
+  expectedPayday        Int?           @map("expected_payday")
+  verificationCountry   String?        @map("verification_country") @db.Char(2)
+  verificationLocation  String?        @map("verification_location")
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   kyc                    KycVerification?
@@ -183,11 +201,14 @@ model CollectionAccount {
 }
 
 model SavingsWallet {
-  id              String    @id @default(uuid()) @db.Uuid
-  userId          String    @map("user_id") @db.Uuid
+  id              String     @id @default(uuid()) @db.Uuid
+  userId          String     @map("user_id") @db.Uuid
   name            String
-  ledgerAccountId String    @unique @map("ledger_account_id") @db.Uuid
-  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(3)
+  type            WalletType @default(SAVINGS)
+  purpose         String?
+  targetKobo      BigInt?    @map("target_kobo")
+  ledgerAccountId String     @unique @map("ledger_account_id") @db.Uuid
+  archivedAt      DateTime?  @map("archived_at") @db.Timestamptz(3)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -224,6 +245,7 @@ model Beneficiary {
 model SplitRule {
   id              String          @id @default(uuid()) @db.Uuid
   userId          String          @map("user_id") @db.Uuid
+  name            String
   kind            RuleKind
   fixedAmountKobo BigInt?         @map("fixed_amount_kobo")
   percentBps      Int?            @map("percent_bps")
@@ -317,7 +339,9 @@ model SplitRun {
 model SplitRunItem {
   id              String             @id @default(uuid()) @db.Uuid
   splitRunId      String             @map("split_run_id") @db.Uuid
-  ruleId          String             @map("rule_id") @db.Uuid
+  ruleId          String?            @map("rule_id") @db.Uuid
+  sourceRuleId    String             @map("source_rule_id") @db.Uuid
+  ruleName        String             @map("rule_name")
   destinationType DestinationType    @map("destination_type")
   beneficiaryId   String?            @map("beneficiary_id") @db.Uuid
   savingsWalletId String?            @map("savings_wallet_id") @db.Uuid
@@ -330,7 +354,7 @@ model SplitRunItem {
   updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   splitRun      SplitRun       @relation(fields: [splitRunId], references: [id], onDelete: Cascade)
-  rule          SplitRule      @relation(fields: [ruleId], references: [id])
+  rule          SplitRule?     @relation(fields: [ruleId], references: [id], onDelete: SetNull)
   beneficiary   Beneficiary?   @relation(fields: [beneficiaryId], references: [id], onDelete: SetNull)
   savingsWallet SavingsWallet? @relation(fields: [savingsWalletId], references: [id], onDelete: SetNull)
   transfer      Transfer?
@@ -363,6 +387,7 @@ model Transfer {
   splitRunItem SplitRunItem @relation(fields: [splitRunItemId], references: [id])
 
   @@index([status, nextRetryAt])
+  @@index([userId, createdAt])
   @@map("transfers")
 }
 

@@ -9,7 +9,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { CollectionAccountStatus } from '@prisma/client';
+import type { CollectionAccountStatus, WalletType } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditService } from '../audit/audit.service';
 import { LedgerService } from '../ledger/ledger.service';
@@ -21,7 +21,11 @@ import type {
   HepaidVirtualAccount,
   HepaidVirtualAccountNumber,
 } from '../providers/hepaid/hepaid.client';
-import type { ProvisionCollectionInput } from './accounts.dto';
+import type {
+  CreateSavingsWalletInput,
+  ProvisionCollectionInput,
+  UpdateSavingsWalletInput,
+} from './accounts.dto';
 
 export interface CollectionAccountView {
   status: CollectionAccountStatus;
@@ -37,8 +41,19 @@ export interface CollectionAccountView {
 export interface SavingsWalletView {
   id: string;
   name: string;
+  type: WalletType;
+  purpose: string | null;
+  targetKobo: string | null;
   balanceKobo: string;
+  /** Derived progress in basis points, capped at 10000; null when no target. */
+  progressBps: number | null;
   createdAt: Date;
+}
+
+function progressBps(balance: bigint, target: bigint | null): number | null {
+  if (target === null || target <= 0n) return null;
+  const bps = (balance * 10_000n) / target;
+  return Number(bps > 10_000n ? 10_000n : bps);
 }
 
 interface CollectionRow {
@@ -190,18 +205,32 @@ export class AccountsService {
     const balances = await this.ledger.getBalances(
       wallets.map((wallet) => wallet.ledgerAccount.code),
     );
-    return wallets.map((wallet) => ({
-      id: wallet.id,
-      name: wallet.name,
-      balanceKobo: (balances.get(wallet.ledgerAccount.code) ?? 0n).toString(),
-      createdAt: wallet.createdAt,
-    }));
+    return wallets.map((wallet) =>
+      this.toWalletView(wallet, balances.get(wallet.ledgerAccount.code) ?? 0n),
+    );
   }
 
-  async createSavings(userId: string, name: string): Promise<SavingsWalletView> {
-    const trimmed = name.trim();
+  async createSavings(
+    userId: string,
+    input: string | CreateSavingsWalletInput,
+  ): Promise<SavingsWalletView> {
+    const normalized: CreateSavingsWalletInput =
+      typeof input === 'string'
+        ? { name: input, type: 'SAVINGS', purpose: null, targetKobo: null }
+        : {
+            name: input.name,
+            type: input.type ?? 'SAVINGS',
+            purpose: input.purpose ?? null,
+            targetKobo: input.targetKobo ?? null,
+          };
+
+    const trimmed = normalized.name.trim();
     if (trimmed.length === 0) {
       throw new ConflictException({ code: 'INVALID_NAME', message: 'Give the wallet a name.' });
+    }
+    const target = normalized.targetKobo ?? null;
+    if (target !== null && target <= 0n) {
+      throw new ConflictException({ code: 'INVALID_TARGET', message: 'Target must be positive.' });
     }
 
     const id = randomUUID();
@@ -211,7 +240,15 @@ export class AccountsService {
         where: { code: savingsAccountCode(userId, id) },
       });
       return tx.savingsWallet.create({
-        data: { id, userId, name: trimmed, ledgerAccountId: account.id },
+        data: {
+          id,
+          userId,
+          name: trimmed,
+          type: normalized.type ?? 'SAVINGS',
+          purpose: normalized.purpose?.trim() || null,
+          targetKobo: target,
+          ledgerAccountId: account.id,
+        },
       });
     });
 
@@ -221,40 +258,92 @@ export class AccountsService {
       action: 'SAVINGS_WALLET_CREATED',
       entityType: 'savings_wallet',
       entityId: wallet.id,
-      after: { name: trimmed },
+      after: {
+        name: trimmed,
+        type: normalized.type ?? 'SAVINGS',
+        hasTarget: target !== null,
+      },
     });
 
-    return { id: wallet.id, name: wallet.name, balanceKobo: '0', createdAt: wallet.createdAt };
+    return this.toWalletView(wallet, 0n);
   }
 
-  async renameSavings(userId: string, walletId: string, name: string): Promise<SavingsWalletView> {
-    const trimmed = name.trim();
+  async updateSavings(
+    userId: string,
+    walletId: string,
+    input: UpdateSavingsWalletInput,
+  ): Promise<SavingsWalletView> {
     const wallet = await this.prisma.savingsWallet.findFirst({
       where: { id: walletId, userId, archivedAt: null },
       include: { ledgerAccount: { select: { code: true } } },
     });
     if (!wallet) throw new NotFoundException('Savings wallet not found');
 
+    if (input.targetKobo !== undefined && input.targetKobo !== null && input.targetKobo <= 0n) {
+      throw new ConflictException({ code: 'INVALID_TARGET', message: 'Target must be positive.' });
+    }
+
+    const data: {
+      name?: string;
+      type?: WalletType;
+      purpose?: string | null;
+      targetKobo?: bigint | null;
+    } = {};
+    if (input.name !== undefined) {
+      const trimmed = input.name.trim();
+      if (trimmed.length === 0) {
+        throw new ConflictException({ code: 'INVALID_NAME', message: 'Give the wallet a name.' });
+      }
+      data.name = trimmed;
+    }
+    if (input.type !== undefined) data.type = input.type;
+    if (input.purpose !== undefined) data.purpose = input.purpose?.trim() || null;
+    if (input.targetKobo !== undefined) data.targetKobo = input.targetKobo;
+
     const updated = await this.prisma.savingsWallet.update({
       where: { id: wallet.id },
-      data: { name: trimmed },
+      data,
     });
     const balance = await this.ledger.getBalance(wallet.ledgerAccount.code);
 
     await this.auditSafely({
       userId,
       actorType: 'USER',
-      action: 'SAVINGS_WALLET_RENAMED',
+      action: 'SAVINGS_WALLET_UPDATED',
       entityType: 'savings_wallet',
       entityId: wallet.id,
-      after: { name: trimmed },
+      after: { fields: Object.keys(data) },
     });
 
+    return this.toWalletView(updated, balance);
+  }
+
+  /** Backwards-compatible name-only update. */
+  async renameSavings(userId: string, walletId: string, name: string): Promise<SavingsWalletView> {
+    return this.updateSavings(userId, walletId, { name });
+  }
+
+  private toWalletView(
+    wallet: {
+      id: string;
+      name: string;
+      type?: WalletType;
+      purpose?: string | null;
+      targetKobo?: bigint | null;
+      createdAt: Date;
+    },
+    balance: bigint,
+  ): SavingsWalletView {
+    const target = wallet.targetKobo ?? null;
     return {
-      id: updated.id,
-      name: updated.name,
+      id: wallet.id,
+      name: wallet.name,
+      type: wallet.type ?? 'SAVINGS',
+      purpose: wallet.purpose ?? null,
+      targetKobo: target?.toString() ?? null,
       balanceKobo: balance.toString(),
-      createdAt: updated.createdAt,
+      progressBps: progressBps(balance, target),
+      createdAt: wallet.createdAt,
     };
   }
 

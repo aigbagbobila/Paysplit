@@ -37,6 +37,7 @@ describe('DB integration — workers, reliability jobs, PDFs, throttling', () =>
     await f.prisma.splitRule.create({
       data: {
         userId: user.id,
+        name: 'Payout',
         kind: 'FIXED',
         fixedAmountKobo: amount,
         destinationType: 'BENEFICIARY',

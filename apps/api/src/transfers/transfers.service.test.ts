@@ -22,12 +22,13 @@ const transfer = {
   rawStatus: 'Processing',
   createdAt: new Date(),
   updatedAt: new Date(),
-  splitRunItem: { splitRunId: 'run_1', ruleId: 'rule_1' },
+  splitRunItem: { splitRunId: 'run_1', sourceRuleId: 'rule_1' },
 };
 
 describe('TransfersService webhook reconciliation', () => {
   const findTransfer = vi.fn();
   const updateTransfer = vi.fn();
+  const updateTransferMany = vi.fn();
   const updateItem = vi.fn();
   const findRun = vi.fn();
   const updateRun = vi.fn();
@@ -37,6 +38,7 @@ describe('TransfersService webhook reconciliation', () => {
   beforeEach(() => {
     findTransfer.mockReset().mockResolvedValue(transfer);
     updateTransfer.mockReset().mockResolvedValue(transfer);
+    updateTransferMany.mockReset().mockResolvedValue({ count: 1 });
     updateItem.mockReset().mockResolvedValue({});
     findRun.mockReset().mockResolvedValue({
       id: 'run_1',
@@ -54,7 +56,7 @@ describe('TransfersService webhook reconciliation', () => {
         splitRun: { findUnique: findRun, update: updateRun },
         $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
           callback({
-            transfer: { update: updateTransfer },
+            transfer: { update: updateTransfer, updateMany: updateTransferMany },
             splitRunItem: { update: updateItem },
           }),
         ),
@@ -128,6 +130,6 @@ describe('TransfersService webhook reconciliation', () => {
         transfer: { reference: 'ps_tr_missing', status: 'Succeeded' },
       }),
     ).resolves.toBeUndefined();
-    expect(updateTransfer).not.toHaveBeenCalled();
+    expect(updateTransferMany).not.toHaveBeenCalled();
   });
 });

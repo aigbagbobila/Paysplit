@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ENV } from '../../config/env.module';
 import type { Env } from '../../config/env';
+import { parseRetryAfterMs, ProviderRateLimiter } from './rate-limiter';
 
 export const HEPAID_CLIENT = Symbol('HEPAID_CLIENT');
 
@@ -114,6 +115,7 @@ export class HepaidError extends Error {
     readonly code: string,
     readonly httpStatus: number,
     message: string,
+    readonly retryAfterMs: number | null = null,
   ) {
     super(message);
     this.name = 'HepaidError';
@@ -149,9 +151,14 @@ export interface HepaidClient {
 @Injectable()
 export class HttpHepaidClient implements HepaidClient {
   private readonly baseUrl: string;
+  private readonly limiter: ProviderRateLimiter;
 
   constructor(@Inject(ENV) private readonly env: Env) {
     this.baseUrl = env.HEPAID_BASE_URL.replace(/\/+$/, '');
+    this.limiter = new ProviderRateLimiter({
+      ratePerMinute: env.HEPAID_RATE_LIMIT_PER_MIN ?? 240,
+      maxConcurrency: env.HEPAID_MAX_CONCURRENCY ?? 4,
+    });
   }
 
   createVirtualAccount(
@@ -166,9 +173,7 @@ export class HttpHepaidClient implements HepaidClient {
   }
 
   getVirtualAccount(reference: string): Promise<HepaidVirtualAccount> {
-    return this.request<HepaidVirtualAccount>(
-      `/virtual-accounts/${encodeURIComponent(reference)}`,
-    );
+    return this.request<HepaidVirtualAccount>(`/virtual-accounts/${encodeURIComponent(reference)}`);
   }
 
   listCredits(
@@ -226,6 +231,7 @@ export class HttpHepaidClient implements HepaidClient {
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
 
+    const release = await this.limiter.acquire();
     let response: Response;
     try {
       response = await fetch(`${this.baseUrl}${path}`, {
@@ -236,6 +242,14 @@ export class HttpHepaidClient implements HepaidClient {
       });
     } catch {
       throw new HepaidError('network_error', 0, 'HePaid could not be reached');
+    } finally {
+      release();
+    }
+
+    if (response.status === 429) {
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after')) ?? 60_000;
+      this.limiter.penalize(retryAfterMs);
+      throw new HepaidError('rate_limited', 429, 'HePaid rate limit reached', retryAfterMs);
     }
 
     let envelope: Envelope<T> | null = null;
@@ -247,7 +261,11 @@ export class HttpHepaidClient implements HepaidClient {
 
     if (!response.ok || !envelope?.success) {
       const code = envelope?.error?.code ?? `http_${response.status}`;
-      throw new HepaidError(code, response.status, envelope?.error?.message ?? 'HePaid request failed');
+      throw new HepaidError(
+        code,
+        response.status,
+        envelope?.error?.message ?? 'HePaid request failed',
+      );
     }
 
     if (envelope.data === null || envelope.data === undefined) {

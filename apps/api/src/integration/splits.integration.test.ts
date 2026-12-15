@@ -49,6 +49,7 @@ describe('DB integration — split engine, ledger and idempotency', () => {
     await f.prisma.splitRule.createMany({
       data: rules.map((rule, index) => ({
         userId: user.id,
+        name: `Rule ${index + 1}`,
         kind: rule.kind,
         fixedAmountKobo: rule.kind === 'FIXED' ? rule.amount : null,
         percentBps: rule.kind === 'PERCENT' ? rule.bps : null,

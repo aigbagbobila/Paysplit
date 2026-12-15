@@ -15,6 +15,12 @@ import type { KycSummary } from './kyc.service';
 export class KycController {
   constructor(private readonly kyc: KycService) {}
 
+  @Get('options')
+  @ApiOperation({ summary: 'Supported and unsupported identity document options' })
+  options() {
+    return this.kyc.getOptions();
+  }
+
   @Get('verifications/me')
   @ApiOperation({ summary: 'Current KYC status for the signed-in user' })
   getStatus(@CurrentUser() user: AuthenticatedUser): Promise<KycSummary> {

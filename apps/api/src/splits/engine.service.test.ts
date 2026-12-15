@@ -8,6 +8,8 @@ import { SplitEngineService } from './engine.service';
 const savingsItem = {
   id: 'item_s',
   ruleId: 'rule_s',
+  sourceRuleId: 'rule_s',
+  ruleName: 'Rent',
   destinationType: 'SAVINGS',
   beneficiaryId: null,
   savingsWalletId: 'wal_1',
@@ -24,6 +26,8 @@ const savingsItem = {
 const beneficiaryItem = {
   id: 'item_b',
   ruleId: 'rule_b',
+  sourceRuleId: 'rule_b',
+  ruleName: 'Mother support',
   destinationType: 'BENEFICIARY',
   beneficiaryId: 'ben_1',
   savingsWalletId: null,
@@ -71,6 +75,8 @@ describe('SplitEngineService.runManual', () => {
   const updatePayIn = vi.fn();
   const updateRun = vi.fn();
   const updateItem = vi.fn();
+  const updateManyItems = vi.fn();
+  const findTransfer = vi.fn();
   const getBalance = vi.fn();
   const ensureSavings = vi.fn();
   const postJournal = vi.fn();
@@ -90,6 +96,7 @@ describe('SplitEngineService.runManual', () => {
     findRules.mockReset().mockResolvedValue([
       {
         id: 'rule_s',
+        name: 'Rent',
         kind: 'FIXED',
         fixedAmountKobo: 1_000_000n,
         percentBps: null,
@@ -103,6 +110,7 @@ describe('SplitEngineService.runManual', () => {
       },
       {
         id: 'rule_b',
+        name: 'Mother support',
         kind: 'PERCENT',
         fixedAmountKobo: null,
         percentBps: 5000,
@@ -117,6 +125,8 @@ describe('SplitEngineService.runManual', () => {
     ]);
     updateRun.mockReset().mockResolvedValue({});
     updateItem.mockReset().mockResolvedValue({});
+    updateManyItems.mockReset().mockResolvedValue({ count: 1 });
+    findTransfer.mockReset().mockResolvedValue({ id: 'transfer_1' });
     getBalance.mockReset().mockResolvedValue(6_000_000n);
     ensureSavings.mockReset().mockResolvedValue('user:user_1:savings:wal_1');
     postJournal.mockReset().mockResolvedValue(undefined);
@@ -131,7 +141,8 @@ describe('SplitEngineService.runManual', () => {
           create: createRun,
           update: updateRun,
         },
-        splitRunItem: { create: createItem, update: updateItem },
+        splitRunItem: { create: createItem, update: updateItem, updateMany: updateManyItems },
+        transfer: { findUnique: findTransfer },
         splitRule: { findMany: findRules },
         payIn: { findUnique: findPayIn },
         paySchedule: { findUnique: findSchedule },
@@ -145,7 +156,7 @@ describe('SplitEngineService.runManual', () => {
               update: updateRun,
               findUnique: findRaced,
             },
-            splitRunItem: { create: createItem, update: updateItem },
+            splitRunItem: { create: createItem, update: updateItem, updateMany: updateManyItems },
             splitRule: { findMany: findRules },
             payIn: { update: updatePayIn },
           }),

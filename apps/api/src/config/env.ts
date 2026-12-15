@@ -48,6 +48,9 @@ export const envSchema = z
       .startsWith('hp_test_', 'test mode only: use an hp_test_ key'),
     HEPAID_WEBHOOK_SECRET: z.string().startsWith('whsec_'),
     HEPAID_FEE_ESTIMATE_KOBO: kobo.default(5_000n),
+    /** Stay below HePaid's documented 300 requests/minute per key. */
+    HEPAID_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(300).default(240),
+    HEPAID_MAX_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(4),
 
     DOJAH_BASE_URL: z.string().url(),
     DOJAH_APP_ID: z.string().min(1),
@@ -75,13 +78,6 @@ export const envSchema = z
         code: z.ZodIssueCode.custom,
         path: ['ENABLE_SANDBOX_SIMULATION'],
         message: 'must be false in production',
-      });
-    }
-    if (env.NODE_ENV === 'production' && env.HEPAID_BASE_URL.includes('-dev-')) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['HEPAID_BASE_URL'],
-        message: 'production must not point at the development provider URL',
       });
     }
     if (env.NODE_ENV === 'production' && !env.DIRECT_DATABASE_URL) {

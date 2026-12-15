@@ -7,6 +7,7 @@ const koboString = z
 
 const ruleDraftSchema = z
   .object({
+    name: z.string().trim().min(1, 'name is required').max(60, 'name is too long'),
     kind: z.enum(['FIXED', 'PERCENT']),
     fixedAmountKobo: koboString.optional(),
     percentBps: z.number().int().min(1).max(10_000).optional(),
