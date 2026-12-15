@@ -3,25 +3,26 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: backend complete for Stages A/B locally (DB-verified ledger, queued workers,
-reconciliation, PDFs, persistent rate limits); Stage A live provider proof and Stage C
-Next.js app remain outstanding.** Test mode only — no real money moves. What has actually
-been executed versus blocked is recorded in [`docs/PROOF.md`](docs/PROOF.md). The design and
-provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
+**Status: backend Stages A4 and B1–B8 implemented locally (profile/onboarding, KYC options,
+wallet targets, named rules, unified transactions, dashboard analytics, provider rate limiter,
+OpenAPI typed client and tests); Stage A live provider proof, hosted Neon verification and
+Stage C Figma-driven Next.js UI remain outstanding.** Test mode only — no real money moves.
+What has actually been executed versus blocked is recorded in [`docs/PROOF.md`](docs/PROOF.md).
+The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Stack
 
-| Layer | Choice |
-| --- | --- |
-| Monorepo | pnpm workspaces, TypeScript strict |
-| Web | Next.js App Router, Tailwind, shadcn-style primitives, TanStack Query (Phase 1+) |
-| API | NestJS REST, zod-validated env, OpenAPI at `/docs` |
-| DB | PostgreSQL (Neon) + Prisma |
+| Layer           | Choice                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| Monorepo        | pnpm workspaces, TypeScript strict                                                                           |
+| Web             | Next.js App Router, Tailwind, shadcn-style primitives, TanStack Query (Phase 1+)                             |
+| API             | NestJS REST, zod-validated env, OpenAPI at `/docs`                                                           |
+| DB              | PostgreSQL (Neon) + Prisma                                                                                   |
 | Queue/scheduler | Durable Postgres `jobs` table (`FOR UPDATE SKIP LOCKED`) + in-process worker, plus external `/internal/tick` |
-| Auth | Clerk |
-| KYC | Dojah sandbox |
-| Payments | HePaid sandbox |
-| Email | Nodemailer over SMTP |
+| Auth            | Clerk                                                                                                        |
+| KYC             | Dojah sandbox                                                                                                |
+| Payments        | HePaid sandbox                                                                                               |
+| Email           | Nodemailer over SMTP                                                                                         |
 
 Deviations from the original brief, and why, are recorded in `docs/DESIGN.md` §1 — notably that
 HePaid has no pay-in simulation endpoint, credits virtual accounts into the organisation balance,
@@ -33,6 +34,7 @@ and requires BVN/NIN before a virtual account can be reserved.
 apps/api          NestJS API, Prisma schema + migrations
 apps/web          Next.js front end (landing shell in Phase 0)
 packages/shared   Money, split allocation, state machines (used by API, workers, tests)
+packages/api-client  Generated OpenAPI document + typed TS client for the web app
 docs/DESIGN.md    Provider contract, ERD, ledger, algorithm, plan
 docs/DEPLOYMENT.md  Neon + Render + Vercel deployment runbook
 docs/DEMO.md      Seeded demo and sandbox walkthrough
@@ -47,15 +49,22 @@ webhooks and the internal tick). The guard verifies the session JWT against the 
 (issuer and optional `azp` allow-list), provisions the local user on first sight, and attaches
 `request.user`. Every query is scoped by that user id.
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /kyc/verifications/me` | Current status: `NOT_STARTED`, `PENDING`, `VERIFIED`, `FAILED` |
-| `POST /kyc/verifications` | `{ idType: "BVN" \| "NIN", idNumber, selfieImage }` → Dojah selfie match; 5/min |
+| Endpoint                    | Purpose                                                                             |
+| --------------------------- | ----------------------------------------------------------------------------------- |
+| `GET /profile`              | Profile fields, onboarding step and checklist progress                              |
+| `PATCH /profile`            | Update name/phone, employer, expected salary/payday, verification country/location  |
+| `GET /onboarding/checklist` | Persisted checklist (profile, KYC, collection, wallet, beneficiary, rule, schedule) |
+| `GET /kyc/options`          | Supported IDs (`BVN`, `NIN`) and clearly marked unsupported international IDs       |
+| `GET /kyc/verifications/me` | Current status: `NOT_STARTED`, `PENDING`, `VERIFIED`, `FAILED`                      |
+| `POST /kyc/verifications`   | `{ idType, idNumber, selfieImage }` → Dojah selfie match; 5/min                     |
 
 KYC calls `POST /api/v1/kyc/{bvn|nin}/verify` on Dojah synchronously with the selfie match
 threshold. Only the status, provider reference, ID type and last four digits are stored; the
 BVN/NIN, selfie and provider response are never persisted or logged. Sandbox values: BVN
-`22222222222`, NIN `70123456789`.
+`22222222222`, NIN `70123456789`. Passport and driver's licence submissions return
+`422 KYC_ID_TYPE_NOT_SUPPORTED` rather than calling a fabricated endpoint; the UI should use
+`GET /kyc/options` to show their unsupported state. Updating `expectedPayday` in the profile
+creates/updates the pay schedule for that day.
 
 Money-moving endpoints must use `DisbursementGuard` (or `DISBURSEMENT_GATE`), which throws
 `403 KYC_REQUIRED` unless the user's KYC is `VERIFIED`. The check lives on the server; the UI
@@ -63,16 +72,16 @@ cannot bypass it.
 
 ## Accounts and pay-ins (Phase 2)
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /accounts/collection` | Reserve the user's HePaid virtual account (`{ idType, idNumber }`, verified KYC required) |
-| `GET /accounts/collection` | Account details plus the ledger-derived balance |
-| `GET /accounts/savings` | Savings wallets with balances |
-| `POST /accounts/savings` | Create a wallet (`{ name }`) |
-| `PATCH /accounts/savings/:id` | Rename a wallet |
-| `DELETE /accounts/savings/:id` | Archive an empty wallet |
-| `POST /webhooks/hepaid` | Signed provider webhook (raw body, HMAC-SHA256, 5-minute window) |
-| `POST /sandbox/pay-ins/simulate` | Dev-only salary credit through the real pay-in handler |
+| Endpoint                         | Purpose                                                                                   |
+| -------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POST /accounts/collection`      | Reserve the user's HePaid virtual account (`{ idType, idNumber }`, verified KYC required) |
+| `GET /accounts/collection`       | Account details plus the ledger-derived balance                                           |
+| `GET /accounts/savings`          | Wallets with balance, type, purpose, target and target progress                           |
+| `POST /accounts/savings`         | Create a wallet (`{ name, type?, purpose?, targetKobo? }`)                                |
+| `PATCH /accounts/savings/:id`    | Update name, type (`SAVINGS\|BILLS\|GOAL`), purpose or target                             |
+| `DELETE /accounts/savings/:id`   | Archive an empty wallet                                                                   |
+| `POST /webhooks/hepaid`          | Signed provider webhook (raw body, HMAC-SHA256, 5-minute window)                          |
+| `POST /sandbox/pay-ins/simulate` | Dev-only salary credit through the real pay-in handler                                    |
 
 A verified KYC submission automatically provisions the collection account while the BVN/NIN is
 still in memory; `POST /accounts/collection` retries it. The account reference is
@@ -97,18 +106,18 @@ sandbox credit, send the collection account's Wema number money from Monnify's B
 
 ## Beneficiaries, rules and schedule (Phase 3)
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /banks` | Payout bank list (cached for an hour) |
-| `GET /beneficiaries` | Active recipients, masked account numbers |
-| `POST /beneficiaries` | `{ bankCode, accountNumber, label? }` → provider name enquiry |
-| `PATCH /beneficiaries/:id` | Rename a recipient |
-| `DELETE /beneficiaries/:id` | Archive an unused recipient |
-| `GET /split-rules` | Rules in funding order |
-| `PUT /split-rules` | Replace all rules; array order becomes priority |
-| `POST /split-rules/preview` | Run an unsaved rule set against a salary |
-| `GET /split-schedule` | Current schedule (or `null`) |
-| `PUT /split-schedule` | `{ dayOfMonth: 1–28, enabled }`, Lagos time |
+| Endpoint                    | Purpose                                                            |
+| --------------------------- | ------------------------------------------------------------------ |
+| `GET /banks`                | Payout bank list (cached for an hour)                              |
+| `GET /beneficiaries`        | Active recipients, masked account numbers                          |
+| `POST /beneficiaries`       | `{ bankCode, accountNumber, label? }` → provider name enquiry      |
+| `PATCH /beneficiaries/:id`  | Rename a recipient                                                 |
+| `DELETE /beneficiaries/:id` | Archive an unused recipient                                        |
+| `GET /split-rules`          | Rules in funding order                                             |
+| `PUT /split-rules`          | Replace all named rules atomically; array order becomes priority   |
+| `POST /split-rules/preview` | Run an unsaved rule set against a salary; lines include `ruleName` |
+| `GET /split-schedule`       | Current schedule (or `null`)                                       |
+| `PUT /split-schedule`       | `{ dayOfMonth: 1–28, enabled }`, Lagos time                        |
 
 Adding a recipient resolves the account name with HePaid before saving it; the full account
 number is stored for payouts but list/create responses return only the last four digits.
@@ -116,8 +125,10 @@ Re-adding an archived account revives it, and an active duplicate returns
 `409 BENEFICIARY_EXISTS`. Archiving is refused with `409 BENEFICIARY_IN_USE` while an enabled
 rule still points at the recipient.
 
-Rule writes are a single atomic replace, so the stored set is never half-updated. Array order is
-the funding priority; every beneficiary and savings wallet is ownership-checked, and the set is
+Every rule requires a `name`. Rule writes are a single atomic replace, so the stored set is
+never half-updated and can be replaced after historical runs: run items snapshot `sourceRuleId`
+and `ruleName`, while `rule_id` is nullable with `ON DELETE SET NULL`. Array order is the
+funding priority; every beneficiary and savings wallet is ownership-checked, and the set is
 validated with the same `validateSplitRules` the engine will use (percentages of gross, total
 ≤ 100%, fixed ≥ ₦1, unique priorities). `POST /split-rules/preview` accepts a draft set and a
 `grossKobo` amount, returns per-line `requestedKobo`/`amountKobo`/`status`/`skipReason`, the
@@ -129,12 +140,12 @@ when this month's run has passed. Days are limited to 1–28 so every month is v
 
 ## Split engine and payouts (Phase 4)
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /splits/run` | Split the current collection balance; requires `Idempotency-Key` and VERIFIED KYC |
-| `GET /splits/runs` | Recent runs with item and transfer statuses |
-| `GET /splits/runs/:id` | One run |
-| `POST /transfers/:id/refresh` | Poll HePaid for a transfer and apply the result |
+| Endpoint                      | Purpose                                                                           |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| `POST /splits/run`            | Split the current collection balance; requires `Idempotency-Key` and VERIFIED KYC |
+| `GET /splits/runs`            | Recent runs with item and transfer statuses                                       |
+| `GET /splits/runs/:id`        | One run                                                                           |
+| `POST /transfers/:id/refresh` | Poll HePaid for a transfer and apply the result                                   |
 
 A manual run snapshots the collection balance, loads the enabled rules, and runs the same
 `allocate` used by preview. It creates a `SplitRun` plus one item per rule inside a serializable
@@ -155,12 +166,12 @@ Transfers are written before the provider call: a `PENDING` transfer row, the in
 committed first. The provider reference and idempotency key are derived from the item id, so a
 retry cannot double-pay. Results apply through the shared transfer state machine:
 
-| Provider result | Transfer | Item | Ledger |
-| --- | --- | --- | --- |
-| `Succeeded` | `SUCCEEDED` | `SUCCEEDED` | unchanged (already posted) |
-| `Failed` | `FAILED` | `FAILED` | principal + fee returned to collection/fee expense |
-| `Reversed` | `REVERSED` | `REVERSED` | principal returned; fee stays spent |
-| timeout / 5xx | stays `PROCESSING` | `PROCESSING` | none — never reverse an unknown outcome |
+| Provider result | Transfer           | Item         | Ledger                                             |
+| --------------- | ------------------ | ------------ | -------------------------------------------------- |
+| `Succeeded`     | `SUCCEEDED`        | `SUCCEEDED`  | unchanged (already posted)                         |
+| `Failed`        | `FAILED`           | `FAILED`     | principal + fee returned to collection/fee expense |
+| `Reversed`      | `REVERSED`         | `REVERSED`   | principal returned; fee stays spent                |
+| timeout / 5xx   | stays `PROCESSING` | `PROCESSING` | none — never reverse an unknown outcome            |
 
 If the provider's actual fee differs from `HEPAID_FEE_ESTIMATE_KOBO`, an append-only
 `FEE_ADJUSTMENT` journal posts the difference and `transfers.fee_kobo` is updated; replays do
@@ -171,15 +182,22 @@ from its items (`COMPLETED`, `PARTIALLY_COMPLETED`, `FAILED`, or still `PROCESSI
 A reconciler worker polls due `PENDING/PROCESSING` transfers with backoff (1m, 2m, 4m, 8m, 16m)
 up to 5 attempts, then marks the transfer `FAILED` (`manual_review`), returns principal + fee to
 the collection and notifies the user. Transfers and webhooks are processed by the worker queue.
+Outbound provider calls pass through an in-process token bucket + concurrency gate
+(`HEPAID_RATE_LIMIT_PER_MIN`, default 240 and capped at 300; `HEPAID_MAX_CONCURRENCY`,
+default 4). A provider `429` with `Retry-After` penalizes the limiter and surfaces
+`rate_limited` with `retryAfterMs`. Item claims and transfer transitions use conditional
+`updateMany` claims so duplicate webhooks/workers are idempotent no-ops.
 
 ## Automation and overview (Phase 5)
 
-| Endpoint | Purpose |
-| --- | --- |
-| `POST /internal/tick` | Run due schedules; `x-internal-tick-secret` header |
-| `GET /dashboard` | Collection balance, savings total, next run, recent pay-ins/runs |
-| `GET /pay-ins` | Recent salary credits (`?limit=1–50`) |
-| `GET /transfers/:id` | Transfer detail with recipient and run |
+| Endpoint                | Purpose                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `POST /internal/tick`   | Run due schedules; `x-internal-tick-secret` header                                                |
+| `GET /dashboard`        | Collection, wallet total, next split, salary, salary distribution, cash flow, recent pay-ins/runs |
+| `GET /transactions`     | Unified pay-in/transfer/wallet-allocation feed with filters and cursor pagination                 |
+| `GET /transactions/:id` | One transaction with timeline and ledger entries                                                  |
+| `GET /pay-ins`          | Recent salary credits (`?limit=1–50`)                                                             |
+| `GET /transfers/:id`    | Transfer detail with recipient and run                                                            |
 
 **One double-run rule:** a split run is triggered only by a pay-in. Webhooks ingest the pay-in
 and enqueue `split.run` with cycle key `payin:<payInId>`; the worker executes the split and the
@@ -200,23 +218,30 @@ ledger (audit alert only, no auto-correction), and periodically prunes finished 
 rate-limit counters, expired idempotency keys and old processed webhook payloads.
 
 `GET /dashboard` composes the collection account (masked number), summed savings balances, the
-schedule, the five latest runs and five latest pay-ins. History and detail endpoints scope every
-query by the authenticated user.
+schedule, the five latest runs and five latest pay-ins, plus `totalWalletBalanceKobo`,
+`nextExpectedSplitDate`, salary details, the latest salary's per-destination distribution
+(kobo + basis points), 30/90-day cash flow and last-salary outflow. History and detail
+endpoints scope every query by the authenticated user.
+
+`GET /transactions` merges pay-ins, payouts and savings allocations into one newest-first feed
+with `type`, `status`, `from`, `to`, `destinationType`, `destinationId`, `cursor` and `limit`
+(1–100). The opaque cursor is a `(occurredAt, id)` pair; `nextCursor` is null on the last page.
+Detail returns status timeline events and the related ledger entries.
 
 ## Notifications, email, receipts and settings (Phase 6)
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /notifications` | Latest notifications and unread count (`?limit=1–100`) |
-| `POST /notifications/:id/read` | Mark one read |
-| `POST /notifications/read-all` | Mark all read |
-| `GET/PUT /notifications/preferences` | In-app and email preferences |
-| `GET /pay-ins/:id/receipt` | JSON receipt for a salary credit and its split |
-| `GET /pay-ins/:id/receipt.pdf` | PDF salary receipt |
-| `GET /transfers/:id/receipt.pdf` | PDF payout receipt |
-| `GET /statements/transactions.csv?from&to` | Download pay-ins and payouts as CSV |
-| `GET /statements/transactions.pdf?from&to` | Download pay-ins and payouts as PDF |
-| `GET/PATCH /settings` | Display name and phone |
+| Endpoint                                   | Purpose                                                |
+| ------------------------------------------ | ------------------------------------------------------ |
+| `GET /notifications`                       | Latest notifications and unread count (`?limit=1–100`) |
+| `POST /notifications/:id/read`             | Mark one read                                          |
+| `POST /notifications/read-all`             | Mark all read                                          |
+| `GET/PUT /notifications/preferences`       | In-app and email preferences                           |
+| `GET /pay-ins/:id/receipt`                 | JSON receipt for a salary credit and its split         |
+| `GET /pay-ins/:id/receipt.pdf`             | PDF salary receipt                                     |
+| `GET /transfers/:id/receipt.pdf`           | PDF payout receipt                                     |
+| `GET /statements/transactions.csv?from&to` | Download pay-ins and payouts as CSV                    |
+| `GET /statements/transactions.pdf?from&to` | Download pay-ins and payouts as PDF                    |
+| `GET/PATCH /settings`                      | Display name and phone                                 |
 
 Notifications are created for salary received, split completed/partially completed/failed,
 transfer failed, KYC result and rule changes. Each category is gated by the user's preferences,
@@ -257,18 +282,19 @@ pnpm dev:web                  # http://localhost:3000
 
 ## Scripts
 
-| Command | What it does |
-| --- | --- |
-| `pnpm test` | All tests (unit, property, DB integration via embedded PGlite) |
-| `pnpm typecheck` | Strict TypeScript across packages |
-| `pnpm lint` / `pnpm format` | ESLint / Prettier |
-| `pnpm build` | Build shared, API and web |
-| `pnpm db:generate` | Prisma client |
-| `pnpm db:migrate` | Apply migrations |
-| `pnpm db:seed` | Idempotent demo data (user, wallets, rules, schedule, ₦600,000 credit) |
-| `pnpm verify:db` | Apply all migrations + run seed twice on embedded Postgres (PGlite) and prove 9 ledger/trigger checks |
-| `pnpm proof:providers` | Sanitized live HePaid/Dojah/SMTP proof checks (reports BLOCKED when credentials are absent) |
-| `pnpm --filter @paysplit/api db:validate` | Validate the Prisma schema |
+| Command                                   | What it does                                                                                                                                                                                                         |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm test`                               | All tests (unit, property, DB integration via embedded PGlite)                                                                                                                                                       |
+| `pnpm typecheck`                          | Strict TypeScript across packages                                                                                                                                                                                    |
+| `pnpm lint` / `pnpm format`               | ESLint / Prettier                                                                                                                                                                                                    |
+| `pnpm build`                              | Build shared, API and web                                                                                                                                                                                            |
+| `pnpm db:generate`                        | Prisma client                                                                                                                                                                                                        |
+| `pnpm db:migrate`                         | Apply migrations                                                                                                                                                                                                     |
+| `pnpm db:seed`                            | Idempotent demo data (user, wallets, rules, schedule, ₦600,000 credit)                                                                                                                                               |
+| `pnpm verify:db`                          | Apply all migrations + run seed twice and prove 9 ledger/trigger checks on PGlite; set `VERIFY_DATABASE_URL` (or `ALLOW_REMOTE_VERIFY=true` with `DATABASE_URL`) to run against a disposable hosted Postgres instead |
+| `pnpm openapi:generate`                   | Regenerate `packages/api-client/openapi.json` and the operation map; CI fails if stale                                                                                                                               |
+| `pnpm proof:providers`                    | Sanitized live HePaid/Dojah/SMTP proof checks (reports BLOCKED when credentials are absent)                                                                                                                          |
+| `pnpm --filter @paysplit/api db:validate` | Validate the Prisma schema                                                                                                                                                                                           |
 
 ## Deployment and demo
 
@@ -286,10 +312,12 @@ is safe because the scheduler catches up from `nextRunAt`.
 `NODE_ENV`, `LOG_LEVEL`, `API_PORT`, `API_PUBLIC_URL`, `WEB_ORIGIN`, `DATABASE_URL`,
 `DIRECT_DATABASE_URL`, `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_JWKS_URL`,
 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `HEPAID_BASE_URL`, `HEPAID_SECRET_KEY`,
-`HEPAID_WEBHOOK_SECRET`, `HEPAID_FEE_ESTIMATE_KOBO`, `DOJAH_BASE_URL`, `DOJAH_APP_ID`,
-`DOJAH_SECRET_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`,
-`INTERNAL_TICK_SECRET`, `ENABLE_SANDBOX_SIMULATION`, `ENABLE_WORKERS`, `WORKER_INTERVAL_MS`,
-`WEBHOOK_EVENT_RETENTION_DAYS`, `JOB_RETENTION_DAYS`.
+`HEPAID_WEBHOOK_SECRET`, `HEPAID_FEE_ESTIMATE_KOBO`, `HEPAID_RATE_LIMIT_PER_MIN`,
+`HEPAID_MAX_CONCURRENCY`, `DOJAH_BASE_URL`, `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `INTERNAL_TICK_SECRET`,
+`ENABLE_SANDBOX_SIMULATION`, `ENABLE_WORKERS`, `WORKER_INTERVAL_MS`,
+`WEBHOOK_EVENT_RETENTION_DAYS`, `JOB_RETENTION_DAYS`, `VERIFY_DATABASE_URL`,
+`REMOTE_TEST_DATABASE_URL`.
 
 All are validated with zod at API boot; the process refuses to start on a missing or malformed
 value and never prints the value. `.env.example` contains placeholders only. Production secrets
@@ -310,8 +338,11 @@ belong in the host dashboard (Vercel/Render), never in the repo.
 
 ## Testing
 
-Current suite (`pnpm --filter @paysplit/api test`): **27 files, 146 tests passing** plus the
-shared package tests.
+Current suite (`pnpm --filter @paysplit/api test`): **29 test files passed, 160 tests passed**
+(plus one remote-only race file skipped locally), and the shared package tests. CI also starts a
+real Postgres service, applies migrations, runs the
+`REMOTE_TEST_DATABASE_URL` two-connection race test and checks the generated API client is not
+stale.
 
 - `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
   priority shortfall, provider minimum, 500-case property test), state machines.
@@ -341,15 +372,16 @@ shared package tests.
   endpoints were checked against current docs and `pnpm proof:providers` is ready, but no live
   sandbox credit, signed webhook delivery, transfer or real email has been executed here. See
   [`docs/PROOF.md`](docs/PROOF.md) for the exact checklist and how to capture sanitized evidence.
-- **Database verification uses embedded PGlite**, not Neon. It is real Postgres SQL (migrations,
-  triggers, constraints, seed idempotency all pass), but single-connection; true concurrent
-  multi-connection isolation and hosted deployment remain unverified.
+- **Local database verification uses embedded PGlite**, not Neon. It is real Postgres SQL
+  (migrations, triggers, constraints, seed idempotency all pass), but single-connection locally.
+  A two-connection race test is wired for CI's Postgres service via `REMOTE_TEST_DATABASE_URL`;
+  hosted Neon execution remains unverified until credentials are supplied.
 - **No hosted deployment has been executed.** `render.yaml` and `docs/DEPLOYMENT.md` are updated
   for the worker env vars but no Render/Neon deployment, webhook tunnel or external cron has run.
 - **Stage C web app is not built.** The Figma file is not public and no MCP/screenshots were
-  available; `apps/web` remains the Phase 0 shell. Clerk sign-in, the 10 screens, TanStack Query,
-  forms and Playwright flows are still outstanding, and the development disk has limited free
-  space.
+  available; `apps/web` remains the Phase 0 shell. The typed client is ready in
+  `packages/api-client`, but Clerk sign-in, the 10 screens, TanStack Query, forms and Playwright
+  flows are still outstanding, and the development disk has limited free space.
 - **Email has never been sent for real.** Nodemailer is wired to `SMTP_*` and unit-tested with a
   fake transport; delivery remains a side effect that never fails a webhook/split. Test mode keys
   and a sandbox mailbox are required for live proof.

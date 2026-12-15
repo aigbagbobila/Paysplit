@@ -2,7 +2,7 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  transpilePackages: ['@paysplit/shared'],
+  transpilePackages: ['@paysplit/shared', '@paysplit/api-client'],
 };
 
 export default nextConfig;

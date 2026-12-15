@@ -20,6 +20,15 @@ DATABASE_URL="<direct-url>" DIRECT_DATABASE_URL="<direct-url>" pnpm db:migrate
 `prisma migrate deploy` in the start command uses `DIRECT_DATABASE_URL` (declared as
 `directUrl`), so Neon's pooler does not sit in front of DDL.
 
+Verify a disposable hosted database end to end (migrations, seed twice, ledger triggers):
+
+```bash
+VERIFY_DATABASE_URL='postgresql://…direct…' pnpm verify:db
+```
+
+This is intentionally guarded: `DATABASE_URL` is only used for remote verification when
+`ALLOW_REMOTE_VERIFY=true` is also set, or when `VERIFY_DATABASE_URL` is supplied explicitly.
+
 ## 2. API (Render)
 
 The repository contains `render.yaml`; create a Blueprint from it.
@@ -33,19 +42,22 @@ The repository contains `render.yaml`; create a Blueprint from it.
 
 Set these secrets in the Render dashboard (never commit them):
 
-| Variable | Notes |
-| --- | --- |
-| `DATABASE_URL` / `DIRECT_DATABASE_URL` | Neon pooled and direct URLs |
+| Variable                                                                                  | Notes                                                                            |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `DATABASE_URL` / `DIRECT_DATABASE_URL`                                                    | Neon pooled and direct URLs                                                      |
 | `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_JWKS_URL`, `CLERK_AUTHORIZED_PARTIES` | Clerk production/test app; JWKS is usually the issuer's `/.well-known/jwks.json` |
-| `HEPAID_SECRET_KEY`, `HEPAID_WEBHOOK_SECRET` | `hp_test_sk_…` and `whsec_…`; the env schema rejects live keys |
-| `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` | Dojah sandbox |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Any SMTP provider; `SMTP_PORT=587` uses STARTTLS |
-| `INTERNAL_TICK_SECRET` | Long random string; also used by the cron service |
-| `API_PUBLIC_URL` | e.g. `https://paysplit-api.onrender.com` |
-| `WEB_ORIGIN` | Exact Vercel origin, no trailing slash |
+| `HEPAID_SECRET_KEY`, `HEPAID_WEBHOOK_SECRET`                                              | `hp_test_sk_…` and `whsec_…`; the env schema rejects live keys                   |
+| `HEPAID_RATE_LIMIT_PER_MIN`, `HEPAID_MAX_CONCURRENCY`                                     | Optional provider throttle; defaults 240 req/min (max 300) and 4 concurrent      |
+| `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`                                                        | Dojah sandbox                                                                    |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`                           | Any SMTP provider; `SMTP_PORT=587` uses STARTTLS                                 |
+| `INTERNAL_TICK_SECRET`                                                                    | Long random string; also used by the cron service                                |
+| `API_PUBLIC_URL`                                                                          | e.g. `https://paysplit-api.onrender.com`                                         |
+| `WEB_ORIGIN`                                                                              | Exact Vercel origin, no trailing slash                                           |
 
 `ENABLE_SANDBOX_SIMULATION` must remain `false` in production; boot fails otherwise.
-`HEPAID_BASE_URL` stays on the HePaid development host in test mode.
+`HEPAID_BASE_URL` stays on the HePaid development host in test mode. `hp_test_` keys remain
+enforced in production; the development host is allowed because HePaid has no separate sandbox
+host. Rotate any test key or SMTP password that has been exposed in chat/brief before use.
 
 Worker settings: `ENABLE_WORKERS=true` runs the in-process loop that drains the Postgres
 `jobs` table (`webhook.process`, `split.run`), reconciles due transfers, polls stale
@@ -76,6 +88,8 @@ once and advances `nextRunAt` past now.
    `pnpm --filter @paysplit/web build`.
 3. Set `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`.
 4. Add the Vercel origin to the API's `WEB_ORIGIN` and Clerk's allowed origins.
+5. Import `createApiClient` from `@paysplit/api-client`; regenerate its OpenAPI output with
+   `pnpm openapi:generate` whenever endpoints change (CI fails on stale output).
 
 The web package currently cannot be installed on the development machine (disk), so this step is
 documented rather than executed.

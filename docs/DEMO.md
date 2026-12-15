@@ -65,7 +65,7 @@ If the tunnel is not available, the sandbox simulator exercises the same code pa
 
 ```bash
 curl -fsS -X POST -H "Authorization: Bearer $CLERK_JWT" -H 'Content-Type: application/json' \
-  -d '{"grossKobo":"60000000","rules":[{"kind":"PERCENT","percentBps":1000,"destinationType":"SAVINGS","savingsWalletId":"<wallet-id>"}]}' \
+  -d '{"grossKobo":"60000000","rules":[{"name":"Savings 10%","kind":"PERCENT","percentBps":1000,"destinationType":"SAVINGS","savingsWalletId":"<wallet-id>"}]}' \
   "$API_URL/split-rules/preview"
 ```
 

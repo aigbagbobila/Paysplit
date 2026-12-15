@@ -1,0 +1,585 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BadgeCheck,
+  Camera,
+  Check,
+  CheckCircle2,
+  CreditCard,
+  FileCheck2,
+  Fingerprint,
+  LockKeyhole,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  UserCheck,
+} from 'lucide-react';
+import { ApiError } from '@paysplit/api-client';
+import { useApi, useAuthState } from '@/components/providers';
+import { PageHeader } from '@/components/page-header';
+import { useToast } from '@/components/toast';
+import { Badge, Button, Card, ErrorState, Field, Input, LoadingState } from '@/components/ui';
+import { titleCase } from '@/lib/format';
+
+type Step = 'intro' | 'details' | 'biometrics' | 'result';
+type IdType = 'BVN' | 'NIN';
+
+const ID_META: Record<IdType, { label: string; short: string; hint: string; placeholder: string }> = {
+  BVN: {
+    label: 'Bank Verification Number',
+    short: 'BVN',
+    hint: 'Dial *565*0# on the phone linked to your bank account to see your BVN.',
+    placeholder: 'e.g. 22222222222',
+  },
+  NIN: {
+    label: 'National Identification Number',
+    short: 'NIN',
+    hint: 'Your 11-digit National Identification Number (NIN).',
+    placeholder: 'e.g. 70123456789',
+  },
+};
+
+export default function KycPage() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const { isSignedIn } = useAuthState();
+  const [step, setStep] = useState<Step>('intro');
+  const [idType, setIdType] = useState<IdType>('BVN');
+  const [idNumber, setIdNumber] = useState('');
+  const [idError, setIdError] = useState('');
+  const [selfie, setSelfie] = useState<string | null>(null);
+  const [selfieError, setSelfieError] = useState('');
+  const [result, setResult] = useState<{ status: string; failureReason: string | null; idLast4: string | null; idType: string | null } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const optionsQuery = useQuery({
+    queryKey: ['kyc-options'],
+    queryFn: () => api.getKycOptions(),
+    enabled: isSignedIn,
+  });
+  const statusQuery = useQuery({
+    queryKey: ['kyc-status'],
+    queryFn: () => api.getKycStatus(),
+    enabled: isSignedIn,
+  });
+  const profileQuery = useQuery({
+    queryKey: ['profile'],
+    queryFn: () => api.getProfile(),
+    enabled: isSignedIn,
+  });
+  const collectionQuery = useQuery({
+    queryKey: ['collection'],
+    queryFn: () => api.getCollection(),
+    enabled: isSignedIn,
+  });
+
+  useEffect(() => {
+    const status = statusQuery.data;
+    if (!status) return;
+    if (status.status === 'VERIFIED' || status.status === 'FAILED') {
+      setResult({
+        status: status.status,
+        failureReason: status.failureReason,
+        idLast4: status.idLast4,
+        idType: status.idType,
+      });
+      setStep('result');
+    }
+  }, [statusQuery.data]);
+
+  const submit = useMutation({
+    mutationFn: () =>
+      api.submitKyc({
+        idType,
+        idNumber: idNumber.trim(),
+        selfieImage: selfie as string,
+      }),
+    onSuccess: (data) => {
+      setResult({
+        status: data.status,
+        failureReason: data.failureReason,
+        idLast4: data.idLast4,
+        idType: data.idType,
+      });
+      setStep('result');
+      setIdNumber('');
+      setSelfie(null);
+      void queryClient.invalidateQueries({ queryKey: ['kyc-status'] });
+      void queryClient.invalidateQueries({ queryKey: ['profile'] });
+      void queryClient.invalidateQueries({ queryKey: ['checklist'] });
+      void queryClient.invalidateQueries({ queryKey: ['collection'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      if (data.status === 'VERIFIED') {
+        toast({ title: 'Identity verified', description: 'Your collection account is being prepared.', variant: 'success' });
+      } else {
+        toast({ title: 'Verification not passed', description: data.failureReason ? titleCase(data.failureReason) : 'Please try again.', variant: 'error' });
+      }
+    },
+    onError: (error) => {
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : error instanceof Error
+            ? error.message
+            : 'Verification could not be completed.';
+      toast({ title: 'Verification failed', description: message, variant: 'error' });
+    },
+  });
+
+  function onPickSelfie(file: File | null) {
+    setSelfieError('');
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setSelfieError('Choose an image file (JPEG, PNG or WebP).');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setSelfieError('The image must be 5 MB or smaller.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = String(reader.result ?? '');
+      const base64 = value.includes(',') ? value.slice(value.indexOf(',') + 1) : value;
+      if (!base64) {
+        setSelfieError('Could not read that image. Try another file.');
+        return;
+      }
+      setSelfie(base64);
+    };
+    reader.onerror = () => setSelfieError('Could not read that image. Try another file.');
+    reader.readAsDataURL(file);
+  }
+
+  function validateDetails(): boolean {
+    const meta = ID_META[idType];
+    if (!/^\d{11}$/.test(idNumber.trim())) {
+      setIdError(`Enter your 11-digit ${meta.short}.`);
+      return false;
+    }
+    setIdError('');
+    return true;
+  }
+
+  if (!isSignedIn) return null;
+  if (optionsQuery.isLoading || statusQuery.isLoading) {
+    return <LoadingState label="Preparing verification…" />;
+  }
+  if (optionsQuery.isError) {
+    return (
+      <ErrorState
+        title="Could not load identity options"
+        error={optionsQuery.error}
+        onRetry={() => void optionsQuery.refetch()}
+      />
+    );
+  }
+  const options = optionsQuery.data;
+  const name = profileQuery.data?.fullName?.trim() || 'there';
+
+  if (step === 'result' && result) {
+    const verified = result.status === 'VERIFIED';
+    return (
+      <div className="mx-auto max-w-2xl">
+        <PageHeader
+          title="Identity Verification"
+          crumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Onboarding', href: '/onboarding' }, { label: 'Verification' }]}
+        />
+        <Card className="overflow-hidden p-6 text-center sm:p-10">
+          <div
+            className={`mx-auto grid h-20 w-20 place-items-center rounded-full ${
+              verified ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'
+            }`}
+          >
+            {verified ? <BadgeCheck className="h-10 w-10" /> : <ShieldCheck className="h-10 w-10" />}
+          </div>
+          <h2 className="mt-5 text-2xl font-semibold tracking-tight text-slate-900">
+            {verified ? 'Identity Verified' : 'Verification not passed'}
+          </h2>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-500">
+            {verified
+              ? `Thank you, ${name}. Your identity has been confirmed and payouts are now enabled.`
+              : result.failureReason === 'LIVENESS_FAILED'
+                ? 'We could not confirm your liveness from that selfie. Find good lighting, keep your face in frame and try again.'
+                : result.failureReason === 'SELFIE_MISMATCH'
+                  ? 'The selfie did not match the identity record. Try again in clear light with your face clearly visible.'
+                  : 'We could not verify those details. Check the number and try again, or use the other supported ID type.'}
+          </p>
+          {result.idType && result.idLast4 ? (
+            <p className="mt-4 inline-flex rounded-full bg-slate-100 px-3 py-1 font-mono text-[11px] text-slate-600">
+              {result.idType} ending {result.idLast4}
+            </p>
+          ) : null}
+
+          {verified ? (
+            <>
+              <div className="mt-7 grid gap-3 text-left sm:grid-cols-3">
+                {[
+                  { icon: UserCheck, title: 'Identity Verified', body: 'BVN/NIN and liveness matched.' },
+                  { icon: LockKeyhole, title: 'Account Restricted', body: 'Only you control your rules.' },
+                  { icon: Sparkles, title: 'Secure Transfers Enabled', body: 'Beneficiary payouts are unlocked.' },
+                ].map((item) => (
+                  <div key={item.title} className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5">
+                    <item.icon aria-hidden="true" className="h-4 w-4 text-[#2F9BEF]" />
+                    <p className="mt-2 text-xs font-semibold text-slate-800">{item.title}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">{item.body}</p>
+                  </div>
+                ))}
+              </div>
+              {collectionQuery.data ? (
+                <div className="mt-5 rounded-xl border border-emerald-100 bg-emerald-50/50 p-4 text-left">
+                  <p className="text-xs font-medium text-emerald-900">Your collection account is ready</p>
+                  <p className="mt-1 font-mono text-lg font-semibold text-emerald-900">
+                    {collectionQuery.data.accountNumber}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-emerald-700">
+                    {collectionQuery.data.bankName} · {collectionQuery.data.accountName}
+                  </p>
+                </div>
+              ) : null}
+              <div className="mt-7 flex flex-col justify-center gap-2 sm:flex-row">
+                <Link
+                  href="/dashboard"
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#2F9BEF] px-5 text-sm font-medium text-white transition hover:bg-[#2188D8]"
+                >
+                  Continue to Dashboard <ArrowRight className="h-4 w-4" />
+                </Link>
+                <Link
+                  href="/onboarding"
+                  className="inline-flex h-11 items-center justify-center rounded-lg border border-slate-200 bg-white px-5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  View setup checklist
+                </Link>
+              </div>
+            </>
+          ) : (
+            <div className="mt-7 flex flex-col justify-center gap-2 sm:flex-row">
+              <Button
+                onClick={() => {
+                  setResult(null);
+                  setStep('details');
+                }}
+              >
+                <RefreshCw aria-hidden="true" className="h-4 w-4" /> Try again
+              </Button>
+              <Link
+                href="/onboarding"
+                className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              >
+                Back to setup
+              </Link>
+            </div>
+          )}
+        </Card>
+      </div>
+    );
+  }
+
+  if (step === 'intro') {
+    return (
+      <div className="mx-auto max-w-3xl">
+        <PageHeader
+          title="Identity Verification"
+          crumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Onboarding', href: '/onboarding' }, { label: 'Verification' }]}
+        />
+        <Card className="overflow-hidden">
+          <div className="bg-gradient-to-br from-[#0B1B29] via-[#112C40] to-[#1A4D6D] px-6 py-10 text-center text-white sm:px-10">
+            <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-white/10">
+              <ShieldCheck aria-hidden="true" className="h-8 w-8 text-[#7DC3F8]" />
+            </div>
+            <h2 className="mt-5 text-2xl font-medium tracking-tight sm:text-3xl">Secure Identity Verification</h2>
+            <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-white/65">
+              Let&apos;s confirm you&apos;re you. This helps keep your account and every payout safe.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs text-white/70">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1">
+                <FileCheck2 className="h-3.5 w-3.5" /> 3–5 minute process
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1">
+                <LockKeyhole className="h-3.5 w-3.5" /> Bank-level encryption
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1">
+                <BadgeCheck className="h-3.5 w-3.5" /> Data never stored
+              </span>
+            </div>
+          </div>
+          <div className="p-6 sm:p-8">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+                <div className="grid h-9 w-9 place-items-center rounded-lg bg-sky-50 text-[#2F9BEF]">
+                  <CreditCard className="h-4 w-4" />
+                </div>
+                <h3 className="mt-3 text-sm font-semibold text-slate-900">Your government ID</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                  Have your BVN or NIN handy. We only keep the last four digits and the verification result.
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+                <div className="grid h-9 w-9 place-items-center rounded-lg bg-sky-50 text-[#2F9BEF]">
+                  <Fingerprint className="h-4 w-4" />
+                </div>
+                <h3 className="mt-3 text-sm font-semibold text-slate-900">A quick selfie</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                  Find a well-lit spot, remove glasses or hats, and look straight at the camera.
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex flex-col-reverse items-center justify-between gap-3 border-t border-slate-100 pt-5 sm:flex-row">
+              <p className="text-center text-[11px] text-slate-400 sm:text-left">
+                Identity checks are provided by Dojah in sandbox mode.
+              </p>
+              <Button onClick={() => setStep('details')}>
+                Start Verification <ArrowRight aria-hidden="true" className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  if (step === 'details') {
+    const supported = options?.supported ?? [];
+    const unsupported = options?.unsupported ?? [];
+    const meta = ID_META[idType];
+    return (
+      <div className="mx-auto max-w-3xl">
+        <PageHeader
+          title="Identity Verification"
+          crumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Onboarding', href: '/onboarding' }, { label: 'Verification' }]}
+        />
+        <Card className="p-6 sm:p-8">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-[#2F9BEF]">Step 1 of 2</p>
+              <h2 className="mt-1 text-xl font-semibold text-slate-900">Verify your identity</h2>
+              <p className="mt-1 text-sm text-slate-500">Select an ID type and enter the number exactly as registered.</p>
+            </div>
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-50 text-[#2F9BEF]">
+              <CreditCard className="h-5 w-5" />
+            </span>
+          </div>
+
+          <div className="mt-6 grid gap-3 sm:grid-cols-2">
+            {(['BVN', 'NIN'] as const).map((option) => {
+              const supportedOption = supported.some((item) => item.idType === option);
+              const item = supported.find((entry) => entry.idType === option);
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  disabled={!supportedOption}
+                  onClick={() => {
+                    setIdType(option);
+                    setIdError('');
+                  }}
+                  className={`flex items-start gap-3 rounded-xl border p-4 text-left transition ${
+                    idType === option
+                      ? 'border-[#2F9BEF] bg-sky-50/60 ring-2 ring-sky-100'
+                      : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                  } disabled:cursor-not-allowed disabled:opacity-50`}
+                >
+                  <span
+                    className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs font-bold ${
+                      idType === option ? 'bg-[#2F9BEF] text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {option === 'BVN' ? 'B' : 'N'}
+                  </span>
+                  <span>
+                    <span className="block text-sm font-semibold text-slate-900">{option}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">
+                      {item?.label ?? ID_META[option].label}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {unsupported.length > 0 ? (
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <p className="text-xs font-medium text-slate-700">International IDs not supported yet</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {unsupported.map((item) => (
+                  <span
+                    key={item.idType}
+                    title={item.reason}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-400"
+                  >
+                    {item.label} <Badge tone="neutral">Unsupported</Badge>
+                  </span>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                Passport and driver&apos;s licence checks need a different provider flow. Use BVN or NIN for now.
+              </p>
+            </div>
+          ) : null}
+
+          <div className="mt-6">
+            <Field label={`${meta.short} number`} error={idError} hint={meta.hint} htmlFor="kyc-id-number">
+              <Input
+                id="kyc-id-number"
+                value={idNumber}
+                onChange={(event) => {
+                  setIdNumber(event.target.value.replace(/\D/g, '').slice(0, 11));
+                  setIdError('');
+                }}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder={meta.placeholder}
+              />
+            </Field>
+          </div>
+
+          <div className="mt-7 flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+            <Button variant="outline" onClick={() => setStep('intro')}>
+              <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back
+            </Button>
+            <Button
+              onClick={() => {
+                if (validateDetails()) setStep('biometrics');
+              }}
+            >
+              Continue to selfie <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  const meta = ID_META[idType];
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeader
+        title="Identity Verification"
+        crumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Onboarding', href: '/onboarding' }, { label: 'Verification' }]}
+      />
+      <Card className="p-6 sm:p-8">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-medium text-[#2F9BEF]">Step 2 of 2</p>
+            <h2 className="mt-1 text-xl font-semibold text-slate-900">Liveness selfie</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              We compare a quick selfie with your {meta.short} record to confirm it&apos;s really you.
+            </p>
+          </div>
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-50 text-[#2F9BEF]">
+            <Camera className="h-5 w-5" />
+          </span>
+        </div>
+
+        <div className="mt-6 grid gap-5 md:grid-cols-[1fr_0.9fr]">
+          <div>
+            <div className="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50">
+              {selfie ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`data:image/jpeg;base64,${selfie}`}
+                    alt="Selfie preview"
+                    className="h-[280px] w-full object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelfie(null);
+                      fileRef.current?.click();
+                    }}
+                    className="absolute bottom-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium text-slate-700 shadow"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" /> Retake
+                  </button>
+                </>
+              ) : (
+                <div className="p-6 text-center">
+                  <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-white text-[#2F9BEF] shadow-sm">
+                    <Camera className="h-6 w-6" />
+                  </div>
+                  <p className="mt-3 text-sm font-medium text-slate-800">Take or upload a clear selfie</p>
+                  <p className="mt-1 text-xs text-slate-500">JPEG, PNG or WebP up to 5 MB</p>
+                  <Button className="mt-4" variant="outline" onClick={() => fileRef.current?.click()}>
+                    <Upload aria-hidden="true" className="h-4 w-4" /> Choose selfie
+                  </Button>
+                </div>
+              )}
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                capture="user"
+                className="sr-only"
+                aria-label="Upload selfie"
+                onChange={(event) => {
+                  onPickSelfie(event.target.files?.[0] ?? null);
+                  event.currentTarget.value = '';
+                }}
+              />
+            </div>
+            {selfieError ? (
+              <p role="alert" className="mt-2 text-xs font-medium text-rose-600">
+                {selfieError}
+              </p>
+            ) : null}
+          </div>
+
+          <div className="space-y-3">
+            <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
+              <p className="text-xs font-semibold text-slate-800">For a smooth check</p>
+              <ul className="mt-3 space-y-2.5 text-xs text-slate-600">
+                {[
+                  'Use a well-lit room with light on your face',
+                  'Remove glasses, hats and face coverings',
+                  'Look straight at the camera and keep your face in frame',
+                  'Avoid strong backlight or filters',
+                ].map((tip) => (
+                  <li key={tip} className="flex gap-2">
+                    <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    {tip}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="rounded-xl border border-sky-100 bg-sky-50/50 p-4 text-[11px] leading-relaxed text-sky-900">
+              Your selfie and full {meta.short} are sent only for this check and are never stored or logged.
+              Only the result and last four digits are kept.
+            </div>
+          </div>
+        </div>
+
+        {submit.isError ? (
+          <p role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+            {submit.error instanceof Error ? submit.error.message : 'Verification could not be completed.'}
+          </p>
+        ) : null}
+
+        <div className="mt-7 flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+          <Button variant="outline" disabled={submit.isPending} onClick={() => setStep('details')}>
+            <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back
+          </Button>
+          <Button
+            loading={submit.isPending}
+            onClick={() => {
+              if (!selfie) {
+                setSelfieError('Take or upload a selfie to continue.');
+                return;
+              }
+              submit.mutate();
+            }}
+          >
+            <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> Verify Identity
+          </Button>
+        </div>
+      </Card>
+    </div>
+  );
+}
