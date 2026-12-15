@@ -66,6 +66,8 @@ describe('SplitEngineService.runManual', () => {
   const createItem = vi.fn();
   const findRules = vi.fn();
   const findPayIn = vi.fn();
+  const findSchedule = vi.fn();
+  const findRaced = vi.fn();
   const updatePayIn = vi.fn();
   const updateRun = vi.fn();
   const updateItem = vi.fn();
@@ -82,6 +84,8 @@ describe('SplitEngineService.runManual', () => {
     createRun.mockReset().mockResolvedValue({ id: 'run_1' });
     createItem.mockReset().mockResolvedValue({});
     findPayIn.mockReset();
+    findSchedule.mockReset().mockResolvedValue(null);
+    findRaced.mockReset().mockResolvedValue(null);
     updatePayIn.mockReset().mockResolvedValue({});
     findRules.mockReset().mockResolvedValue([
       {
@@ -130,9 +134,17 @@ describe('SplitEngineService.runManual', () => {
         splitRunItem: { create: createItem, update: updateItem },
         splitRule: { findMany: findRules },
         payIn: { findUnique: findPayIn },
+        paySchedule: { findUnique: findSchedule },
+        idempotencyKey: { upsert: vi.fn().mockResolvedValue({}) },
         $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
           callback({
-            splitRun: { create: createRun, update: updateRun },
+            $executeRaw: vi.fn().mockResolvedValue(1),
+            $queryRaw: vi.fn().mockResolvedValue([]),
+            splitRun: {
+              create: createRun,
+              update: updateRun,
+              findUnique: findRaced,
+            },
             splitRunItem: { create: createItem, update: updateItem },
             splitRule: { findMany: findRules },
             payIn: { update: updatePayIn },

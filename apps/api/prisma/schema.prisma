@@ -107,6 +107,13 @@ enum WebhookStatus {
   FAILED
 }
 
+enum JobStatus {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+}
+
 model User {
   id               String    @id @default(uuid()) @db.Uuid
   clerkUserId      String    @unique @map("clerk_user_id")
@@ -142,6 +149,7 @@ model KycVerification {
   idLast4           String    @db.Char(4) @map("id_last4")
   status            KycStatus @default(NOT_STARTED)
   selfieMatchScore  Decimal?  @map("selfie_match_score") @db.Decimal(5, 2)
+  livenessScore     Decimal?  @map("liveness_score") @db.Decimal(5, 2)
   failureReason     String?   @map("failure_reason")
   submittedAt       DateTime? @map("submitted_at") @db.Timestamptz(3)
   decidedAt         DateTime? @map("decided_at") @db.Timestamptz(3)
@@ -164,6 +172,7 @@ model CollectionAccount {
   accountNumber     String                 @map("account_number")
   status            CollectionAccountStatus @default(PENDING)
   provisionedAt     DateTime?              @map("provisioned_at") @db.Timestamptz(3)
+  lastPolledAt      DateTime?              @map("last_polled_at") @db.Timestamptz(3)
   createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -448,6 +457,45 @@ model NotificationPreference {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preferences")
+}
+
+model Job {
+  id          String    @id @default(uuid()) @db.Uuid
+  queue       String
+  payload     Json
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5) @map("max_attempts")
+  runAt       DateTime  @default(now()) @map("run_at") @db.Timestamptz(3)
+  lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([queue, status, runAt])
+  @@map("jobs")
+}
+
+model RateLimitCounter {
+  key          String    @id
+  totalHits    Int       @default(0) @map("total_hits")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  blockedUntil DateTime? @map("blocked_until") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("rate_limit_counters")
+}
+
+model IdempotencyKey {
+  key        String   @id
+  userId     String   @map("user_id") @db.Uuid
+  endpoint   String
+  resourceId String?  @map("resource_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("idempotency_keys")
 }
 
 model AuditLog {

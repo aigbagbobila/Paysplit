@@ -61,6 +61,14 @@ services:
         sync: false
       - key: ENABLE_SANDBOX_SIMULATION
         value: "false"
+      - key: ENABLE_WORKERS
+        value: "true"
+      - key: WORKER_INTERVAL_MS
+        value: "3000"
+      - key: WEBHOOK_EVENT_RETENTION_DAYS
+        value: "30"
+      - key: JOB_RETENTION_DAYS
+        value: "7"
 
   - type: cron
     name: paysplit-tick

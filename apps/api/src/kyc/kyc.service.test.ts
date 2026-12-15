@@ -38,6 +38,7 @@ describe('KycService', () => {
   const upsert = vi.fn();
   const update = vi.fn();
   const verify = vi.fn();
+  const checkLiveness = vi.fn();
   const record = vi.fn();
   const provision = vi.fn();
   let service: KycService;
@@ -47,12 +48,13 @@ describe('KycService', () => {
     upsert.mockReset().mockResolvedValue(row());
     update.mockReset();
     verify.mockReset();
+    checkLiveness.mockReset().mockResolvedValue({ live: true, probability: 98.2 });
     record.mockReset().mockResolvedValue(undefined);
     provision.mockReset().mockResolvedValue({});
 
     service = new KycService(
       { kycVerification: { findUnique, upsert, update } } as unknown as PrismaService,
-      { verify } as unknown as DojahClient,
+      { verify, checkLiveness } as unknown as DojahClient,
       { record } as unknown as AuditService,
       { provision } as never,
       { notify: vi.fn().mockResolvedValue(undefined) } as never,
@@ -107,6 +109,46 @@ describe('KycService', () => {
 
     await service.submit('user_1', submission);
     expect(provision).not.toHaveBeenCalled();
+  });
+
+  it('fails KYC without an identity lookup when the liveness check rejects', async () => {
+    findUnique.mockResolvedValue(null);
+    checkLiveness.mockResolvedValue({ live: false, probability: 12.5 });
+    update.mockResolvedValue(
+      row({ status: 'FAILED', failureReason: 'LIVENESS_FAILED', livenessScore: 12.5 }),
+    );
+
+    const result = await service.submit('user_1', submission);
+
+    expect(result.status).toBe('FAILED');
+    expect(result.failureReason).toBe('LIVENESS_FAILED');
+    expect(checkLiveness).toHaveBeenCalledWith({ selfieImageBase64: 'AAAA' });
+    expect(verify).not.toHaveBeenCalled();
+    expect(provision).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith({
+      where: { userId: 'user_1' },
+      data: expect.objectContaining({
+        status: 'FAILED',
+        failureReason: 'LIVENESS_FAILED',
+        livenessScore: 12.5,
+      }),
+    });
+  });
+
+  it('requires both liveness and the ID/selfie match to become VERIFIED', async () => {
+    findUnique.mockResolvedValue(null);
+    checkLiveness.mockResolvedValue({ live: true, probability: 0.93 });
+    verify.mockResolvedValue({ matched: true, confidence: 95.5 });
+    update.mockResolvedValue(
+      row({ status: 'VERIFIED', selfieMatchScore: 95.5, livenessScore: 93, decidedAt: now }),
+    );
+
+    const result = await service.submit('user_1', submission);
+    expect(result.status).toBe('VERIFIED');
+    expect(update).toHaveBeenCalledWith({
+      where: { userId: 'user_1' },
+      data: expect.objectContaining({ status: 'VERIFIED', livenessScore: 93 }),
+    });
   });
 
   it('marks a selfie mismatch FAILED and keeps submitting the summary', async () => {

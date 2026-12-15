@@ -8,11 +8,13 @@ import {
   TRANSFER_TRANSITIONS,
 } from '@paysplit/shared';
 import { randomUUID } from 'node:crypto';
+import { renderPdf } from '../common/pdf';
 import { ENV } from '../config/env.module';
 import type { Env } from '../config/env';
 import { LedgerService } from '../ledger/ledger.service';
 import {
   collectionAccountCode,
+  feeAdjustmentJournal,
   transferFailedJournal,
   transferInitiatedJournal,
   transferReversedJournal,
@@ -61,6 +63,8 @@ interface ProviderResult {
   providerTransferId: string | null;
   rawStatus: string;
   failureReason: string | null;
+  /** Actual provider fee in kobo when the provider reported it. */
+  feeKobo: bigint | null;
 }
 
 @Injectable()
@@ -156,7 +160,7 @@ export class TransfersService {
       );
 
       if (provider.fee !== Number(feeKobo)) {
-        this.logger.warn('Provider transfer fee differs from the recorded estimate');
+        this.logger.warn('Provider transfer fee differs from the estimate; reconciling');
       }
 
       await this.applyResult(transferId, this.fromProvider(provider));
@@ -181,7 +185,55 @@ export class TransfersService {
       providerTransferId: event.providerTransferId,
       rawStatus: event.rawStatus,
       failureReason: event.failureReason,
+      feeKobo: event.feeKobo !== null ? BigInt(event.feeKobo) : null,
     });
+  }
+
+  /** Used by the transfer reconciler after polling `GET /transfers/{ref}`. */
+  async applyProviderResult(transferId: string, provider: HepaidTransfer): Promise<void> {
+    await this.applyResult(transferId, this.fromProvider(provider));
+  }
+
+  /**
+   * Records a failed reconciliation poll. Uses exponential backoff and, once
+   * `maxAttempts` is exhausted, fails the transfer terminally and posts the
+   * failure reversal so the user's money returns.
+   */
+  async recordReconcileFailure(
+    transferId: string,
+    now: Date,
+    maxAttempts = 5,
+  ): Promise<'retry' | 'failed' | 'ignored'> {
+    const current = await this.prisma.transfer.findUnique({ where: { id: transferId } });
+    if (!current) return 'ignored';
+    if (current.status !== 'PENDING' && current.status !== 'PROCESSING') return 'ignored';
+
+    const attempts = current.attempts + 1;
+    if (attempts >= maxAttempts) {
+      await this.prisma.transfer.update({
+        where: { id: transferId },
+        data: { attempts },
+      });
+      await this.applyResult(transferId, {
+        status: 'FAILED',
+        providerTransferId: current.providerTransferId,
+        rawStatus: 'Unreconciled',
+        failureReason: 'manual_review',
+        feeKobo: null,
+      });
+      return 'failed';
+    }
+
+    const delayMs = Math.min(60_000 * 2 ** (attempts - 1), 16 * 60_000);
+    await this.prisma.transfer.update({
+      where: { id: transferId },
+      data: {
+        attempts,
+        nextRetryAt: new Date(now.getTime() + delayMs),
+        rawStatus: 'reconcile_pending',
+      },
+    });
+    return 'retry';
   }
 
   async getForUser(userId: string, transferId: string): Promise<TransferDetailView> {
@@ -219,6 +271,33 @@ export class TransfersService {
           }
         : null,
     };
+  }
+
+  async getReceiptPdf(userId: string, transferId: string): Promise<Buffer> {
+    const transfer = await this.getForUser(userId, transferId);
+    return renderPdf({
+      title: 'PaySplit Payout Receipt',
+      lines: [
+        `Transfer ID: ${transfer.id}`,
+        `Provider reference: ${transfer.providerReference}`,
+        `Status: ${transfer.status}`,
+        `Created: ${transfer.createdAt.toISOString()}`,
+        `Updated: ${transfer.updatedAt.toISOString()}`,
+        '',
+        `Amount: ${formatKobo(BigInt(transfer.amountKobo))}`,
+        `Fee: ${formatKobo(BigInt(transfer.feeKobo))}`,
+        transfer.failureReason ? `Failure reason: ${transfer.failureReason}` : 'Failure reason: none',
+        '',
+        transfer.beneficiary
+          ? `Recipient: ${transfer.beneficiary.label} - ${transfer.beneficiary.resolvedAccountName}`
+          : 'Recipient: unknown',
+        transfer.beneficiary
+          ? `${transfer.beneficiary.bankName} ${transfer.beneficiary.maskedAccountNumber}`
+          : '',
+        transfer.splitRunId ? `Split run: ${transfer.splitRunId}` : '',
+      ].filter(Boolean),
+      footer: 'Test mode document. No real money is moved by PaySplit test keys.',
+    });
   }
 
   async refreshForUser(userId: string, transferId: string): Promise<TransferView> {
@@ -311,6 +390,10 @@ export class TransfersService {
       providerTransferId: provider.id,
       rawStatus: provider.status,
       failureReason: provider.failureReason,
+      feeKobo:
+        typeof provider.fee === 'number' && Number.isFinite(provider.fee)
+          ? BigInt(Math.trunc(provider.fee))
+          : null,
     };
   }
 
@@ -330,6 +413,8 @@ export class TransfersService {
     }
 
     const occurredAt = new Date();
+    const effectiveFee = result.feeKobo ?? current.feeKobo;
+    const feeDiff = effectiveFee - current.feeKobo;
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.transfer.update({
@@ -339,9 +424,27 @@ export class TransfersService {
             providerTransferId: result.providerTransferId,
             rawStatus: result.rawStatus,
             failureReason: result.failureReason,
-            nextRetryAt: null,
+            feeKobo: effectiveFee,
+            nextRetryAt:
+              result.status === 'PROCESSING'
+                ? new Date(occurredAt.getTime() + 60_000)
+                : null,
           },
         });
+
+        if (feeDiff !== 0n) {
+          // Append-only correcting entry for actual vs estimated provider fee.
+          await this.ledger.postJournal(
+            tx,
+            feeAdjustmentJournal({
+              reference: `transfer:fee_adjust:${current.id}`,
+              occurredAt,
+              providerFeeDeltaKobo: feeDiff,
+              transferId: current.id,
+              currency: 'NGN',
+            }),
+          );
+        }
 
         if (result.status === 'FAILED') {
           await this.ledger.postJournal(
@@ -352,7 +455,7 @@ export class TransfersService {
               ruleId: current.splitRunItem.ruleId,
               occurredAt,
               amountKobo: current.amountKobo,
-              providerFeeKobo: current.feeKobo,
+              providerFeeKobo: effectiveFee,
               collectionAccountCode: collectionAccountCode(current.userId),
               currency: 'NGN',
             }),
@@ -436,6 +539,7 @@ export class TransfersService {
           providerTransferId: null,
           rawStatus: 'Rejected',
           failureReason: error.code,
+          feeKobo: null,
         });
         return;
       }
@@ -446,6 +550,7 @@ export class TransfersService {
     await this.prisma.transfer.update({
       where: { id: transferId },
       data: {
+        status: 'PROCESSING',
         rawStatus: 'provider_unavailable',
         nextRetryAt: new Date(Date.now() + 60_000),
       },

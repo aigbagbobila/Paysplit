@@ -109,6 +109,7 @@ export class AccountsService {
             externalId: user.id,
           },
           accountName: `${user.fullName ?? user.email} - PaySplit`.slice(0, 100),
+          currency: 'NGN',
           identity: {
             type: identity.idType === 'BVN' ? 'Bvn' : 'Nin',
             number: identity.idNumber,

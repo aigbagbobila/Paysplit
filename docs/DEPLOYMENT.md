@@ -47,6 +47,15 @@ Set these secrets in the Render dashboard (never commit them):
 `ENABLE_SANDBOX_SIMULATION` must remain `false` in production; boot fails otherwise.
 `HEPAID_BASE_URL` stays on the HePaid development host in test mode.
 
+Worker settings: `ENABLE_WORKERS=true` runs the in-process loop that drains the Postgres
+`jobs` table (`webhook.process`, `split.run`), reconciles due transfers, polls stale
+collection accounts for missed pay-ins, alerts on provider balance drift, and prunes finished
+jobs / expired rate-limit counters / expired idempotency keys / old processed webhooks. Tune
+with `WORKER_INTERVAL_MS` (default 3000), `JOB_RETENTION_DAYS` (default 7) and
+`WEBHOOK_EVENT_RETENTION_DAYS` (default 30). If you run multiple API instances, the
+`FOR UPDATE SKIP LOCKED` queue and Postgres rate-limit storage are safe across them; advisory
+locks serialize split runs per user.
+
 ## 3. Scheduler
 
 `render.yaml` defines a cron service every five minutes:
@@ -98,7 +107,10 @@ Then sign in through Clerk and exercise the demo flow in
 - `GET /dashboard` returns the collection account and balances.
 - A sandbox credit produces a pay-in and a split run (or a clear skip reason).
 - A payout failure returns the principal to the collection balance.
-- `GET /statements/transactions.csv` downloads.
+- `GET /statements/transactions.csv` and `GET /statements/transactions.pdf` download.
+- A missed webhook credit is recovered by the poller after one worker interval.
+- After setting provider/SMTP credentials, run `pnpm proof:providers` and record sanitized
+  results in `docs/PROOF.md`.
 
 ## 7. Rollback and operations
 

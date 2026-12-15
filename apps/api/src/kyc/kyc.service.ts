@@ -25,6 +25,13 @@ export interface KycSummary {
   decidedAt: Date | null;
 }
 
+/** Dojah returns probability as 0–1 or 0–100; store a 0–100 percentage. */
+function livenessPercentage(probability: number | null): number | null {
+  if (probability === null || !Number.isFinite(probability)) return null;
+  const pct = probability <= 1 ? probability * 100 : probability;
+  return Math.max(0, Math.min(100, Math.round(pct * 100) / 100));
+}
+
 @Injectable()
 export class KycService {
   private readonly logger = new Logger(KycService.name);
@@ -90,12 +97,59 @@ export class KycService {
         idLast4,
         status: 'PENDING',
         selfieMatchScore: null,
+        livenessScore: null,
         failureReason: null,
         submittedAt,
         decidedAt: null,
       },
     });
 
+    // Step 1: liveness. The selfie must be a real live person before we spend
+    // an identity lookup or trust a face match.
+    let liveness;
+    try {
+      liveness = await this.dojah.checkLiveness({ selfieImageBase64: input.selfieImage });
+    } catch (error) {
+      await this.markFailed(userId, error);
+      throw this.toHttpError(error);
+    }
+    const livenessScore = livenessPercentage(liveness.probability);
+
+    if (!liveness.live) {
+      const rejected = await this.prisma.kycVerification.update({
+        where: { userId },
+        data: {
+          status: 'FAILED',
+          livenessScore,
+          failureReason: 'LIVENESS_FAILED',
+          decidedAt: new Date(),
+        },
+      });
+      await this.auditSafely({
+        userId,
+        actorType: 'USER',
+        action: 'KYC_FAILED',
+        entityType: 'kyc_verification',
+        entityId: rejected.id,
+        after: { status: 'FAILED', reason: 'LIVENESS_FAILED', provider: 'dojah' },
+      });
+      await this.notifications.notify({
+        userId,
+        type: 'KYC_FAILED',
+        title: 'Identity check failed',
+        body: 'We could not confirm you are a live person. Try again in good lighting with a live selfie.',
+      });
+      return {
+        status: rejected.status,
+        idType: input.idType,
+        idLast4: rejected.idLast4,
+        failureReason: rejected.failureReason,
+        submittedAt: rejected.submittedAt,
+        decidedAt: rejected.decidedAt,
+      };
+    }
+
+    // Step 2: identity record + selfie match against that record.
     let result;
     try {
       result = await this.dojah.verify({
@@ -114,6 +168,7 @@ export class KycService {
       data: {
         status,
         selfieMatchScore: result.confidence,
+        livenessScore,
         failureReason: result.matched ? null : 'SELFIE_MISMATCH',
         decidedAt: new Date(),
       },

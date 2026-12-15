@@ -17,6 +17,8 @@
     "db:generate": "pnpm --filter @paysplit/api db:generate",
     "db:migrate": "pnpm --filter @paysplit/api db:migrate",
     "db:seed": "pnpm --filter @paysplit/api db:seed",
+    "verify:db": "pnpm --filter @paysplit/api verify:db",
+    "proof:providers": "pnpm --filter @paysplit/api proof:providers",
     "dev:api": "pnpm --filter @paysplit/api dev",
     "dev:web": "pnpm --filter @paysplit/web dev"
   },

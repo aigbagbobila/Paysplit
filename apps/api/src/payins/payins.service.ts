@@ -1,5 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { formatKobo } from '@paysplit/shared';
+import { renderPdf } from '../common/pdf';
 import { LedgerService } from '../ledger/ledger.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -109,6 +111,38 @@ export class PayInsService {
           }
         : null,
     };
+  }
+
+  async getReceiptPdf(userId: string, payInId: string): Promise<Buffer> {
+    const receipt = await this.getReceipt(userId, payInId);
+    const lines = [
+      `Receipt: ${receipt.receiptNumber}`,
+      `Issued: ${receipt.issuedAt.toISOString()}`,
+      `Pay-in ID: ${receipt.payIn.id}`,
+      `Provider reference: ${receipt.payIn.providerReference}`,
+      `Status: ${receipt.payIn.status}`,
+      `Occurred: ${receipt.payIn.occurredAt.toISOString()}`,
+      '',
+      `Gross: ${formatKobo(BigInt(receipt.payIn.grossKobo))}`,
+      `Provider fee: ${formatKobo(BigInt(receipt.payIn.providerFeeKobo))}`,
+      `Net: ${formatKobo(BigInt(receipt.payIn.netKobo))}`,
+      `Sender: ${receipt.payIn.senderName ?? 'Unknown'} (ending ${receipt.payIn.senderAccountLast4 ?? '----'})`,
+      '',
+      receipt.splitRun
+        ? `Split run: ${receipt.splitRun.id} (${receipt.splitRun.status})`
+        : 'Split run: not triggered',
+      ...(receipt.splitRun
+        ? [
+            `Allocated: ${formatKobo(BigInt(receipt.splitRun.allocatedKobo))}`,
+            `Unallocated: ${formatKobo(BigInt(receipt.splitRun.remainderKobo))}`,
+          ]
+        : []),
+    ];
+    return renderPdf({
+      title: 'PaySplit Salary Credit Receipt',
+      lines,
+      footer: 'Test mode document. No real money is moved by PaySplit test keys.',
+    });
   }
 
   async listForUser(userId: string, limit: number): Promise<PayInView[]> {
