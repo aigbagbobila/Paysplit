@@ -39,6 +39,10 @@ services:
         sync: false
       - key: HEPAID_FEE_ESTIMATE_KOBO
         sync: false
+      - key: HEPAID_RATE_LIMIT_PER_MIN
+        value: "240"
+      - key: HEPAID_MAX_CONCURRENCY
+        value: "4"
       - key: DOJAH_BASE_URL
         value: https://sandbox.dojah.io
       - key: DOJAH_APP_ID

@@ -1,0 +1,972 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "HealthController_check",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Liveness probe",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/accounts/collection": {
+      "get": {
+        "operationId": "AccountsController_getCollection",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The dedicated collection account and its ledger balance",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "post": {
+        "operationId": "AccountsController_provision",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reserve a dedicated account with HePaid (requires VERIFIED KYC)",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/accounts/savings": {
+      "get": {
+        "operationId": "AccountsController_listSavings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Savings wallets with derived balances",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "post": {
+        "operationId": "AccountsController_createSavings",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a wallet (savings, bills or goal) with an optional target",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/accounts/savings/{id}": {
+      "patch": {
+        "operationId": "AccountsController_updateSavings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update a wallet name, type, purpose or target",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "delete": {
+        "operationId": "AccountsController_archiveSavings",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Archive an empty savings wallet",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/beneficiaries": {
+      "get": {
+        "operationId": "BeneficiariesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Active recipients with masked account numbers",
+        "tags": [
+          "beneficiaries"
+        ]
+      },
+      "post": {
+        "operationId": "BeneficiariesController_create",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resolve an account name and save it as a recipient",
+        "tags": [
+          "beneficiaries"
+        ]
+      }
+    },
+    "/beneficiaries/{id}": {
+      "patch": {
+        "operationId": "BeneficiariesController_update",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rename a recipient",
+        "tags": [
+          "beneficiaries"
+        ]
+      },
+      "delete": {
+        "operationId": "BeneficiariesController_archive",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Archive an unused recipient",
+        "tags": [
+          "beneficiaries"
+        ]
+      }
+    },
+    "/banks": {
+      "get": {
+        "operationId": "BanksController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Supported payout banks (cached for an hour)",
+        "tags": [
+          "banks"
+        ]
+      }
+    },
+    "/dashboard": {
+      "get": {
+        "operationId": "DashboardController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Balances, next run, recent pay-ins and runs",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/pay-ins/{id}/receipt.pdf": {
+      "get": {
+        "operationId": "PayInsController_receiptPdf",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "PDF receipt for one salary credit and its split",
+        "tags": [
+          "pay-ins"
+        ]
+      }
+    },
+    "/pay-ins/{id}/receipt": {
+      "get": {
+        "operationId": "PayInsController_receipt",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Receipt for one salary credit and its split",
+        "tags": [
+          "pay-ins"
+        ]
+      }
+    },
+    "/pay-ins": {
+      "get": {
+        "operationId": "PayInsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Recent salary credits, newest first",
+        "tags": [
+          "pay-ins"
+        ]
+      }
+    },
+    "/split-rules": {
+      "get": {
+        "operationId": "RulesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Rules in funding order",
+        "tags": [
+          "split-rules"
+        ]
+      },
+      "put": {
+        "operationId": "RulesController_replace",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace all rules; array order becomes priority",
+        "tags": [
+          "split-rules"
+        ]
+      }
+    },
+    "/split-rules/preview": {
+      "post": {
+        "operationId": "RulesController_preview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Preview an unsaved rule set against a salary",
+        "tags": [
+          "split-rules"
+        ]
+      }
+    },
+    "/split-schedule": {
+      "get": {
+        "operationId": "ScheduleController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Current pay schedule, or null when unset",
+        "tags": [
+          "split-schedule"
+        ]
+      },
+      "put": {
+        "operationId": "ScheduleController_upsert",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set the salary day (1–28, Africa/Lagos)",
+        "tags": [
+          "split-schedule"
+        ]
+      }
+    },
+    "/splits/run": {
+      "post": {
+        "description": "Requires VERIFIED KYC. The same Idempotency-Key always returns the same run. Savings move by ledger entry; beneficiaries are paid through HePaid.",
+        "operationId": "SplitEngineController_run",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Split the current collection balance with the saved rules",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/splits/runs": {
+      "get": {
+        "operationId": "SplitEngineController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Recent split runs",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/splits/runs/{id}": {
+      "get": {
+        "operationId": "SplitEngineController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One split run with item and transfer statuses",
+        "tags": [
+          "splits"
+        ]
+      }
+    },
+    "/kyc/options": {
+      "get": {
+        "operationId": "KycController_options",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Supported and unsupported identity document options",
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/kyc/verifications/me": {
+      "get": {
+        "operationId": "KycController_getStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Current KYC status for the signed-in user",
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/kyc/verifications": {
+      "post": {
+        "operationId": "KycController_submit",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify a BVN or NIN with a selfie (Dojah sandbox)",
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
+    "/transfers/{id}/receipt.pdf": {
+      "get": {
+        "operationId": "TransfersController_receiptPdf",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "PDF receipt for one payout",
+        "tags": [
+          "transfers"
+        ]
+      }
+    },
+    "/transfers/{id}": {
+      "get": {
+        "operationId": "TransfersController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Transfer detail with recipient and run",
+        "tags": [
+          "transfers"
+        ]
+      }
+    },
+    "/transfers/{id}/refresh": {
+      "post": {
+        "operationId": "TransfersController_refresh",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Poll the provider for a transfer’s latest status",
+        "tags": [
+          "transfers"
+        ]
+      }
+    },
+    "/notifications/preferences": {
+      "get": {
+        "operationId": "NotificationsController_getPreferences",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Notification and email preferences",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "put": {
+        "operationId": "NotificationsController_updatePreferences",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update one or more notification preferences",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notifications": {
+      "get": {
+        "operationId": "NotificationsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Latest notifications and the unread count",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notifications/read-all": {
+      "post": {
+        "operationId": "NotificationsController_readAll",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark every notification read",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notifications/{id}/read": {
+      "post": {
+        "operationId": "NotificationsController_read",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark one notification read",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/profile": {
+      "get": {
+        "operationId": "ProfileController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Personal, employment, onboarding and verification profile",
+        "tags": [
+          "profile"
+        ]
+      },
+      "patch": {
+        "description": "Setting expectedPayday also creates/updates the split schedule for that day (1–28, Africa/Lagos).",
+        "operationId": "ProfileController_update",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update profile and onboarding stage 2 fields",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/onboarding/checklist": {
+      "get": {
+        "operationId": "OnboardingController_checklist",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Persistent first-time setup checklist and onboarding progress",
+        "tags": [
+          "onboarding"
+        ]
+      }
+    },
+    "/settings": {
+      "get": {
+        "operationId": "SettingsController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Profile settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "patch": {
+        "operationId": "SettingsController_update",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update display name and phone",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/statements/transactions.csv": {
+      "get": {
+        "operationId": "StatementsController_transactions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download pay-ins and payouts as CSV",
+        "tags": [
+          "statements"
+        ]
+      }
+    },
+    "/statements/transactions.pdf": {
+      "get": {
+        "operationId": "StatementsController_transactionsPdf",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download pay-ins and payouts as PDF",
+        "tags": [
+          "statements"
+        ]
+      }
+    },
+    "/transactions": {
+      "get": {
+        "operationId": "TransactionsController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "destinationId",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "destinationType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "WALLET",
+                "BENEFICIARY"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "PAY_IN",
+                "TRANSFER",
+                "SAVINGS_ALLOCATION"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Unified incoming salary, payout and wallet-allocation feed",
+        "tags": [
+          "transactions"
+        ]
+      }
+    },
+    "/transactions/{id}": {
+      "get": {
+        "operationId": "TransactionsController_detail",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Transaction detail with status timeline, provider reference and ledger entries",
+        "tags": [
+          "transactions"
+        ]
+      }
+    },
+    "/sandbox/pay-ins/simulate": {
+      "post": {
+        "description": "DEMO ONLY. Development/demo action, blocked in production. Runs the same pay-in, ledger and queued split path as a HePaid webhook using a synthetic provider transaction id, and clearly reports providerFundsMoved=false. Real sandbox credits come from paying the collection account at Monnify’s bank simulator; HePaid has no credit-simulation endpoint.",
+        "operationId": "SandboxController_simulate",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Simulate a salary credit (demo-only, no provider funds move)",
+        "tags": [
+          "sandbox"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "PaySplit API",
+    "description": "Salary splitting, ledger and payouts. Test mode only.",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {}
+  }
+}

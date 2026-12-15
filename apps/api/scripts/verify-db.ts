@@ -2,9 +2,16 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { PrismaClient } from '@prisma/client';
 import { startTestDatabase } from '../src/testing/db-harness';
 
 const require = createRequire(join(process.cwd(), 'package.json'));
+
+interface VerifyDb {
+  query<T = Record<string, unknown>>(sql: string): Promise<T[]>;
+  expectReject(sql: string): Promise<Error>;
+  stop(): Promise<void>;
+}
 
 interface Check {
   name: string;
@@ -16,6 +23,37 @@ const checks: Check[] = [];
 function check(name: string, ok: boolean, detail: string): void {
   checks.push({ name, ok, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name} — ${detail}`);
+}
+
+function runCommand(args: string[], databaseUrl: string): Promise<void> {
+  return new Promise((resolveRun, rejectRun) => {
+    const child = spawn(process.execPath, args, {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        DATABASE_URL: databaseUrl,
+        DIRECT_DATABASE_URL: databaseUrl,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+    child.on('error', rejectRun);
+    child.on('close', (code) => {
+      if (code !== 0) {
+        rejectRun(new Error(`Command failed (exit ${String(code)}): ${stderr || stdout}`));
+        return;
+      }
+      resolveRun();
+    });
+  });
+}
+
+function runMigrations(databaseUrl: string): Promise<void> {
+  const prismaCli = require.resolve('prisma/build/index.js');
+  return runCommand([prismaCli, 'migrate', 'deploy'], databaseUrl);
 }
 
 function runSeed(databaseUrl: string): Promise<void> {
@@ -37,9 +75,7 @@ function runSeed(databaseUrl: string): Promise<void> {
     child.on('error', rejectSeed);
     child.on('close', (code) => {
       if (code !== 0) {
-        rejectSeed(
-          new Error(`Seed failed (exit ${String(code)}): ${stderr || stdout}`),
-        );
+        rejectSeed(new Error(`Seed failed (exit ${String(code)}): ${stderr || stdout}`));
         return;
       }
       resolveSeed();
@@ -47,12 +83,53 @@ function runSeed(databaseUrl: string): Promise<void> {
   });
 }
 
+function remoteDatabase(url: string): VerifyDb {
+  const prisma = new PrismaClient({ datasources: { db: { url } } });
+  return {
+    async query<T = Record<string, unknown>>(sql: string): Promise<T[]> {
+      return prisma.$queryRawUnsafe<T[]>(sql);
+    },
+    async expectReject(sql: string): Promise<Error> {
+      try {
+        if (/^\s*BEGIN/i.test(sql)) {
+          const body = sql.replace(/^\s*BEGIN\s*;?/i, '').replace(/COMMIT\s*;?\s*$/i, '');
+          const statements = body
+            .split(';')
+            .map((statement) => statement.trim())
+            .filter(Boolean);
+          await prisma.$transaction(async (tx) => {
+            for (const statement of statements) await tx.$executeRawUnsafe(statement);
+          });
+        } else {
+          await prisma.$executeRawUnsafe(sql);
+        }
+      } catch (error) {
+        return error instanceof Error ? error : new Error(String(error));
+      }
+      throw new Error('Expected the database statement to fail, but it succeeded');
+    },
+    async stop() {
+      await prisma.$disconnect().catch(() => undefined);
+    },
+  };
+}
+
 async function main(): Promise<void> {
-  const db = await startTestDatabase();
+  const remoteUrl =
+    process.env.VERIFY_DATABASE_URL ??
+    (process.env.ALLOW_REMOTE_VERIFY === 'true' ? process.env.DATABASE_URL : undefined);
+  const local = remoteUrl ? null : await startTestDatabase();
+  const db: VerifyDb = remoteUrl ? remoteDatabase(remoteUrl) : (local as VerifyDb);
+  const databaseUrl = remoteUrl ?? local?.url;
+  if (!databaseUrl) throw new Error('No database URL available');
+  if (remoteUrl) {
+    console.log('Using VERIFY_DATABASE_URL; applying migrations with prisma migrate deploy…');
+    await runMigrations(remoteUrl);
+  }
   try {
     // 1. Seed (twice) through the real seed script via the Postgres wire socket.
     console.log('Running migrations + prisma/seed.ts twice…');
-    await runSeed(db.url);
+    await runSeed(databaseUrl);
     const first = {
       collection: await db.query<{ balance_kobo: string }>(
         `SELECT balance_kobo FROM ledger_account_balances WHERE code LIKE 'user:%:collection' LIMIT 1`,
@@ -62,9 +139,7 @@ async function main(): Promise<void> {
       users: await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM users'),
       wallets: await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM savings_wallets'),
       rules: await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM split_rules'),
-      beneficiaries: await db.query<{ c: number }>(
-        'SELECT COUNT(*)::int AS c FROM beneficiaries',
-      ),
+      beneficiaries: await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM beneficiaries'),
     };
 
     const balance = BigInt(first.collection[0]?.balance_kobo ?? '0');
@@ -79,7 +154,7 @@ async function main(): Promise<void> {
       `pay_ins=${String(first.payIns[0]?.c)}, journal_entries=${String(first.journals[0]?.c)}`,
     );
 
-    await runSeed(db.url);
+    await runSeed(databaseUrl);
     const second = {
       collection: await db.query<{ balance_kobo: string }>(
         `SELECT balance_kobo FROM ledger_account_balances WHERE code LIKE 'user:%:collection' LIMIT 1`,
@@ -89,9 +164,7 @@ async function main(): Promise<void> {
       users: await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM users'),
       wallets: await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM savings_wallets'),
       rules: await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM split_rules'),
-      beneficiaries: await db.query<{ c: number }>(
-        'SELECT COUNT(*)::int AS c FROM beneficiaries',
-      ),
+      beneficiaries: await db.query<{ c: number }>('SELECT COUNT(*)::int AS c FROM beneficiaries'),
     };
     const idempotent =
       BigInt(second.collection[0]?.balance_kobo ?? '1') === balance &&
