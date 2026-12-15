@@ -62,6 +62,12 @@ export const envSchema = z
 
     INTERNAL_TICK_SECRET: z.string().min(16),
     ENABLE_SANDBOX_SIMULATION: booleanFlag.default('false'),
+    /** In-process worker loop for the Postgres job queue and maintenance jobs. */
+    ENABLE_WORKERS: booleanFlag.default('true'),
+    WORKER_INTERVAL_MS: z.coerce.number().int().min(500).max(300_000).default(3_000),
+    /** How long processed/failed operational rows are kept before cleanup. */
+    WEBHOOK_EVENT_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+    JOB_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(7),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.ENABLE_SANDBOX_SIMULATION) {

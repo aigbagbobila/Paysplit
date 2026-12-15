@@ -12,7 +12,9 @@
     "db:validate": "prisma validate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "tsx prisma/seed.ts"
+    "db:seed": "tsx prisma/seed.ts",
+    "verify:db": "tsx scripts/verify-db.ts",
+    "proof:providers": "tsx scripts/proof-providers.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -33,6 +35,8 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
+    "@electric-sql/pglite-socket": "0.3.4",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.2",
     "@types/nodemailer": "^6.4.24",

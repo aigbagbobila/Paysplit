@@ -5,6 +5,20 @@ import { buildJournal, payInJournal } from './postings';
 import type { JournalDraft } from './postings';
 import { collectionAccountCode, savingsAccountCode } from './postings';
 
+/**
+ * Raw SQL aggregates can arrive as bigint, string, number or a decimal-like
+ * object depending on the driver/wire protocol. Normalise to bigint kobo.
+ */
+function toKobo(value: unknown): bigint {
+  if (typeof value === 'bigint') return value;
+  if (typeof value === 'number') return BigInt(Math.trunc(value));
+  if (typeof value === 'string') return BigInt(value.trim() || '0');
+  if (value && typeof value === 'object' && 'toString' in value) {
+    return BigInt(String(value).split('.')[0] || '0');
+  }
+  return 0n;
+}
+
 export interface PayInLedgerInput {
   payInId: string;
   userId: string;
@@ -110,19 +124,19 @@ export class LedgerService {
     tx: Prisma.TransactionClient,
     code: string,
   ): Promise<bigint> {
-    const rows = await tx.$queryRaw<Array<{ balance_kobo: bigint }>>(
+    const rows = await tx.$queryRaw<Array<{ balance_kobo: unknown }>>(
       Prisma.sql`SELECT balance_kobo FROM ledger_account_balances WHERE code = ${code}`,
     );
-    return rows[0]?.balance_kobo ?? 0n;
+    return toKobo(rows[0]?.balance_kobo);
   }
 
   /** Derived balances from the ledger view, keyed by account code. */
   async getBalances(codes: string[]): Promise<Map<string, bigint>> {
     if (codes.length === 0) return new Map();
-    const rows = await this.prisma.$queryRaw<Array<{ code: string; balance_kobo: bigint }>>(
+    const rows = await this.prisma.$queryRaw<Array<{ code: string; balance_kobo: unknown }>>(
       Prisma.sql`SELECT code, balance_kobo FROM ledger_account_balances WHERE code IN (${Prisma.join(codes)})`,
     );
-    return new Map(rows.map((row) => [row.code, row.balance_kobo]));
+    return new Map(rows.map((row) => [row.code, toKobo(row.balance_kobo)]));
   }
 
   async getBalance(code: string): Promise<bigint> {

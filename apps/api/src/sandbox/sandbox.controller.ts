@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import { formatKobo } from '@paysplit/shared';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -17,8 +18,10 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { ENV } from '../config/env.module';
 import type { Env } from '../config/env';
 import { AccountsService } from '../accounts/accounts.service';
+import { JobQueueService } from '../jobs/job-queue.service';
+import { QUEUE_SPLIT_RUN } from '../jobs/queues';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PayInsService } from '../payins/payins.service';
-import { SplitEngineService } from '../splits/engine.service';
 
 const simulateSchema = z.object({
   grossKobo: z
@@ -39,28 +42,33 @@ export class SandboxController {
     @Inject(ENV) private readonly env: Env,
     private readonly accounts: AccountsService,
     private readonly payIns: PayInsService,
-    private readonly engine: SplitEngineService,
+    private readonly notifications: NotificationsService,
+    private readonly jobs: JobQueueService,
   ) {}
 
   @Post('pay-ins/simulate')
   @HttpCode(202)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({
-    summary: 'Simulate a salary credit (no provider funds move)',
+    summary: 'Simulate a salary credit (demo-only, no provider funds move)',
     description:
-      'Development/demo only. Runs the same pay-in and ledger path as the HePaid webhook, ' +
-      'using a synthetic provider transaction id. Real sandbox credits come from paying the ' +
-      'collection account at Monnify’s bank simulator.',
+      'DEMO ONLY. Development/demo action, blocked in production. Runs the same pay-in, ' +
+      'ledger and queued split path as a HePaid webhook using a synthetic provider ' +
+      'transaction id, and clearly reports providerFundsMoved=false. Real sandbox credits ' +
+      'come from paying the collection account at Monnify’s bank simulator; HePaid has no ' +
+      'credit-simulation endpoint.',
   })
   async simulate(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(simulateSchema)) body: SimulateInput,
   ): Promise<{
     simulated: true;
+    demoOnly: true;
     providerFundsMoved: false;
     payInId: string | null;
     duplicate: boolean;
     ignored: boolean;
+    message: string;
   }> {
     if (!this.env.ENABLE_SANDBOX_SIMULATION) {
       throw new NotFoundException();
@@ -83,7 +91,7 @@ export class SandboxController {
       providerFeeKobo: 0n,
       netKobo: body.grossKobo,
       currency: 'NGN',
-      senderName: 'PaySplit Sandbox',
+      senderName: 'PaySplit Demo (simulated)',
       senderAccountLast4: null,
       senderBankCode: null,
       occurredAt: new Date(),
@@ -91,10 +99,25 @@ export class SandboxController {
     });
 
     if (result.payInId && !result.ignored && !result.duplicate) {
-      // Same automation as a real webhook, so the demo behaves like production.
-      await this.engine.runForPayIn(result.payInId);
+      await this.notifications.notify({
+        userId: user.id,
+        type: 'PAY_IN_RECEIVED',
+        title: 'Salary received (simulated)',
+        body: `${formatKobo(body.grossKobo)} was simulated for this demo. No provider funds moved.`,
+        metadata: { payInId: result.payInId },
+      });
+      // Same queued split path as a real HePaid credit webhook.
+      await this.jobs.enqueue(QUEUE_SPLIT_RUN, { payInId: result.payInId });
     }
 
-    return { simulated: true, providerFundsMoved: false, ...result };
+    return {
+      simulated: true,
+      demoOnly: true,
+      providerFundsMoved: false,
+      ...result,
+      message:
+        'Demo-only simulated credit (no provider funds moved). For a real sandbox credit, ' +
+        'transfer from Monnify’s bank simulator to your Wema collection account.',
+    };
   }
 }

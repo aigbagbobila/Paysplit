@@ -1,4 +1,11 @@
-import { BadRequestException, Controller, Get, Header, Query } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Header,
+  Query,
+  StreamableFile,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -39,5 +46,25 @@ export class StatementsController {
       });
     }
     return this.statements.transactionsCsv(user.id, range);
+  }
+
+  @Get('transactions.pdf')
+  @Header('Content-Type', 'application/pdf')
+  @Header('Content-Disposition', 'attachment; filename="paysplit-transactions.pdf"')
+  @ApiOperation({ summary: 'Download pay-ins and payouts as PDF' })
+  async transactionsPdf(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<StreamableFile> {
+    const range = { from: parseDate(from, 'from'), to: parseDate(to, 'to') };
+    if (range.from && range.to && range.from > range.to) {
+      throw new BadRequestException({
+        code: 'INVALID_RANGE',
+        message: 'from must be before to.',
+      });
+    }
+    const pdf = await this.statements.transactionsPdf(user.id, range);
+    return new StreamableFile(pdf);
   }
 }

@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { formatKobo } from '@paysplit/shared';
+import { JobQueueService } from '../jobs/job-queue.service';
+import { QUEUE_SPLIT_RUN } from '../jobs/queues';
 import { NotificationsService } from '../notifications/notifications.service';
 import { mapVirtualAccountCredit, PayInMappingError } from '../payins/payin.mapper';
 import { PayInsService } from '../payins/payins.service';
@@ -15,6 +17,14 @@ export interface IncomingWebhookEvent {
   data: unknown;
 }
 
+/**
+ * Webhook ingestion is deliberately split in two:
+ *
+ * 1. `handle` verifies nothing (the controller did), dedupes, persists the
+ *    event and enqueues a job, then returns so the provider gets its 2xx fast.
+ * 2. `processEvent` runs inside a worker job and applies the event (pay-in
+ *    ingestion, transfers, notifications, split job).
+ */
 @Injectable()
 export class WebhookEventsService {
   private readonly logger = new Logger(WebhookEventsService.name);
@@ -25,17 +35,25 @@ export class WebhookEventsService {
     private readonly transfers: TransfersService,
     private readonly engine: SplitEngineService,
     private readonly notifications: NotificationsService,
+    private readonly jobs: JobQueueService,
   ) {}
 
-  async handle(event: IncomingWebhookEvent): Promise<void> {
+  async handle(event: IncomingWebhookEvent): Promise<{ queued: boolean }> {
     const existing = await this.prisma.webhookEvent.findUnique({
       where: { providerEventId: event.id },
     });
-    if (existing?.status === 'PROCESSED') return;
+    if (existing?.status === 'PROCESSED') return { queued: false };
 
-    const row =
-      existing ??
-      (await this.prisma.webhookEvent.create({
+    let row = existing;
+    if (existing) {
+      if (existing.status === 'FAILED') {
+        row = await this.prisma.webhookEvent.update({
+          where: { id: existing.id },
+          data: { status: 'RECEIVED', processedAt: null },
+        });
+      }
+    } else {
+      row = await this.prisma.webhookEvent.create({
         data: {
           provider: 'hepaid',
           providerEventId: event.id,
@@ -43,14 +61,30 @@ export class WebhookEventsService {
           payload: event as unknown as Prisma.InputJsonValue,
           signatureVerified: true,
         },
-      }));
+      });
+    }
+
+    if (!row) return { queued: false };
+
+    await this.jobs.enqueue('webhook.process', { webhookEventId: row.id });
+    return { queued: true };
+  }
+
+  /** Worker entry point. Safe to call twice for the same event. */
+  async processEvent(webhookEventId: string): Promise<void> {
+    const row = await this.prisma.webhookEvent.findUnique({
+      where: { id: webhookEventId },
+    });
+    if (!row || row.status === 'PROCESSED') return;
+
+    const event = row.payload as unknown as IncomingWebhookEvent;
 
     try {
-      if (event.type === 'transfer.succeeded') {
-        await this.transfers.handleWebhook(event.type, event.data);
-      } else if (event.type === 'transfer.failed') {
-        await this.transfers.handleWebhook(event.type, event.data);
-      } else if (event.type === 'transfer.reversed') {
+      if (
+        event.type === 'transfer.succeeded' ||
+        event.type === 'transfer.failed' ||
+        event.type === 'transfer.reversed'
+      ) {
         await this.transfers.handleWebhook(event.type, event.data);
       } else if (event.type === 'virtual_account.credited') {
         const mapped = mapVirtualAccountCredit(event.data);
@@ -80,9 +114,9 @@ export class WebhookEventsService {
         }
 
         if (result.payInId && !result.ignored) {
-          // A failed run makes the provider retry this event; the pay-in dedupe
-          // and the run cycle key make the retry harmless.
-          await this.engine.runForPayIn(result.payInId);
+          // The split runs in its own job so a slow payout can never fail or
+          // delay webhook acknowledgement. Cycle key `payin:<id>` is unique.
+          await this.jobs.enqueue(QUEUE_SPLIT_RUN, { payInId: result.payInId });
         }
       }
 

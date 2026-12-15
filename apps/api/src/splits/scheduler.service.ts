@@ -19,9 +19,14 @@ export class SchedulerService {
   ) {}
 
   /**
-   * Catch-up scheduler: every enabled schedule whose nextRunAt is due runs once
-   * for its most recent cycle, then advances to the next month. Missing several
-   * months does not produce a burst of runs.
+   * Catch-up scheduler. A pay-in is the only trigger for splitting salary
+   * money: this tick never invents a run from the collection balance. For each
+   * due schedule it looks for unsplit pay-ins (`status = RECEIVED`, i.e. the
+   * webhook path did not complete) and runs them through the same
+   * `payin:<payInId>` cycle key, which is unique in `split_runs`.
+   *
+   * A salary credit and a tick in the same cycle therefore produce exactly one
+   * run, and missed cycles catch up with one pass instead of a burst.
    */
   async tick(now: Date = new Date()): Promise<TickResult> {
     const due = await this.prisma.paySchedule.findMany({
@@ -34,9 +39,26 @@ export class SchedulerService {
     let runs = 0;
     let skipped = 0;
     for (const schedule of due) {
-      const run = await this.engine.runScheduled(schedule.userId, schedule.id, schedule.nextRunAt);
-      if (run) runs += 1;
-      else skipped += 1;
+      const unsplit = await this.prisma.payIn.findMany({
+        where: { userId: schedule.userId, status: 'RECEIVED' },
+        orderBy: { occurredAt: 'asc' },
+        take: 25,
+        select: { id: true },
+      });
+
+      let scheduleRuns = 0;
+      for (const payIn of unsplit) {
+        try {
+          const run = await this.engine.runForPayIn(payIn.id);
+          if (run) {
+            scheduleRuns += 1;
+            runs += 1;
+          }
+        } catch {
+          this.logger.warn('Scheduled catch-up for a pay-in failed; it stays unsplit');
+        }
+      }
+      if (scheduleRuns === 0) skipped += 1;
 
       await this.prisma.paySchedule.update({
         where: { id: schedule.id },

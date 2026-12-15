@@ -3,10 +3,11 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: Phase 7 deployment readiness (Render blueprint, seed, demo script, deployment docs).**
-Test mode only — no real money moves. The design and provider contract are in
-[`docs/DESIGN.md`](docs/DESIGN.md). The Next.js app is still the Phase 0 shell (auth, KYC and
-account UI are next), so the web deployment and Playwright pass remain outstanding.
+**Status: backend complete for Stages A/B locally (DB-verified ledger, queued workers,
+reconciliation, PDFs, persistent rate limits); Stage A live provider proof and Stage C
+Next.js app remain outstanding.** Test mode only — no real money moves. What has actually
+been executed versus blocked is recorded in [`docs/PROOF.md`](docs/PROOF.md). The design and
+provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Stack
 
@@ -16,7 +17,7 @@ account UI are next), so the web deployment and Playwright pass remain outstandi
 | Web | Next.js App Router, Tailwind, shadcn-style primitives, TanStack Query (Phase 1+) |
 | API | NestJS REST, zod-validated env, OpenAPI at `/docs` |
 | DB | PostgreSQL (Neon) + Prisma |
-| Queue/scheduler | pg-boss on the same Postgres (planned Phase 4) |
+| Queue/scheduler | Durable Postgres `jobs` table (`FOR UPDATE SKIP LOCKED`) + in-process worker, plus external `/internal/tick` |
 | Auth | Clerk |
 | KYC | Dojah sandbox |
 | Payments | HePaid sandbox |
@@ -80,16 +81,19 @@ provider response cannot create a second account. The Wema (`035`) number is pre
 it is the one Monnify's Bank Simulator can pay.
 
 `virtual_account.credited` webhooks are verified on the raw bytes, deduplicated on the provider
-event id, and stored in `webhook_events`. One provider transaction id maps to one pay-in row; the
-pay-in and its balanced ledger entry are written in one transaction (debit provider balance net
-plus fee expense, credit the user's collection liability with gross). Invalid payloads are
-recorded as `FAILED` and acknowledged, so the provider stops retrying; transient database
-failures return 503 and are retried.
+event id, persisted in `webhook_events` and acknowledged quickly (2xx); a durable `webhook.process`
+job is enqueued. The worker then ingests the credit (idempotent on provider transaction id) and
+enqueues `split.run`. One provider transaction id maps to one pay-in row; the pay-in and its
+balanced ledger entry are written in one transaction (debit provider balance net plus fee
+expense, credit the user's collection liability with gross). Invalid payloads are recorded as
+`FAILED` and acknowledged, so the provider stops retrying; transient database failures return
+503 and are retried. Replays return 2xx with `queued: false`.
 
-The sandbox simulator runs the same mapping and ledger path with a synthetic transaction id and
-reports `providerFundsMoved: false`. It is not a provider pay-in: for a real sandbox credit, send
-the collection account's Wema number money from Monnify's Bank Simulator. `GET /accounts/collection`
-and the simulator are scoped to the authenticated user.
+The sandbox simulator is clearly labelled demo-only, blocked in production, returns
+`demoOnly: true` and `providerFundsMoved: false`, and runs the same ingest + notification +
+queued split path with a synthetic transaction id. It is not a provider pay-in: for a real
+sandbox credit, send the collection account's Wema number money from Monnify's Bank Simulator.
+`GET /accounts/collection` and the simulator are scoped to the authenticated user.
 
 ## Beneficiaries, rules and schedule (Phase 3)
 
@@ -140,8 +144,11 @@ Skipped lines are recorded with their reason, and the unallocated remainder stay
 collection account. Array order from the rule builder is the funding order.
 
 The run cycle key is derived from the user and the `Idempotency-Key`, so retries return the same
-run instead of paying twice. Runs are serialized per user in-process, and the database's
-negative-balance trigger remains the backstop.
+run instead of paying twice. A transaction-scoped Postgres advisory lock
+(`pg_advisory_xact_lock(hashtext('split:' || userId))`), an in-transaction cycle-key re-check and
+serializable retries serialize runs across API instances; the negative-balance trigger remains
+the backstop. Manual idempotency records are persisted in `idempotency_keys` (24h TTL cleanup)
+while `split_runs.cycle_key` stays the permanent double-spend guard.
 
 Transfers are written before the provider call: a `PENDING` transfer row, the initiation journal
 (debit collection + fee expense, credit provider balance) and the item's `PROCESSING` state are
@@ -155,9 +162,15 @@ retry cannot double-pay. Results apply through the shared transfer state machine
 | `Reversed` | `REVERSED` | `REVERSED` | principal returned; fee stays spent |
 | timeout / 5xx | stays `PROCESSING` | `PROCESSING` | none — never reverse an unknown outcome |
 
-`transfer.succeeded`, `transfer.failed` and `transfer.reversed` webhooks reuse the same path, and
-illegal or out-of-order transitions are ignored. Run status is recomputed from its items
-(`COMPLETED`, `PARTIALLY_COMPLETED`, `FAILED`, or still `PROCESSING`).
+If the provider's actual fee differs from `HEPAID_FEE_ESTIMATE_KOBO`, an append-only
+`FEE_ADJUSTMENT` journal posts the difference and `transfers.fee_kobo` is updated; replays do
+not post twice. `transfer.succeeded`, `transfer.failed` and `transfer.reversed` webhooks reuse
+the same path, and illegal or out-of-order transitions are ignored. Run status is recomputed
+from its items (`COMPLETED`, `PARTIALLY_COMPLETED`, `FAILED`, or still `PROCESSING`).
+
+A reconciler worker polls due `PENDING/PROCESSING` transfers with backoff (1m, 2m, 4m, 8m, 16m)
+up to 5 attempts, then marks the transfer `FAILED` (`manual_review`), returns principal + fee to
+the collection and notifies the user. Transfers and webhooks are processed by the worker queue.
 
 ## Automation and overview (Phase 5)
 
@@ -168,19 +181,23 @@ illegal or out-of-order transitions are ignored. Run status is recomputed from i
 | `GET /pay-ins` | Recent salary credits (`?limit=1–50`) |
 | `GET /transfers/:id` | Transfer detail with recipient and run |
 
-When a `virtual_account.credited` webhook is ingested, the engine immediately plans and executes a
-run with cycle key `payin:<payInId>`, gross equal to the pay-in, and marks the pay-in
-`SPLIT_TRIGGERED`. Retries are harmless: the pay-in is deduplicated by provider transaction id and
-the run by its cycle key. If the user has no rules or no balance the automatic run is skipped and
-the pay-in stays in the collection account; a provider or database error fails the webhook so
-HePaid retries it. Transfers run inline, so a slow provider uses part of the 10-second webhook
-budget.
+**One double-run rule:** a split run is triggered only by a pay-in. Webhooks ingest the pay-in
+and enqueue `split.run` with cycle key `payin:<payInId>`; the worker executes the split and the
+pay-in is deduplicated by provider transaction id, so replays are harmless. If the user has no
+rules the run is skipped and the pay-in stays in the collection account.
 
 `POST /internal/tick` is public but requires the shared `INTERNAL_TICK_SECRET` compared in
-constant time. Each tick finds enabled schedules whose `nextRunAt` is due (up to 25), runs one
-split per schedule for the latest due cycle, then moves `nextRunAt` to the next occurrence after
-now. Missing several months therefore catches up with a single run instead of replaying every
-missed month. The tick is designed for an external cron; no pg-boss worker is installed.
+constant time. Each tick finds enabled schedules whose `nextRunAt` is due (up to 25) and calls
+the same `runForPayIn` path for any pay-in of that cycle still `status='RECEIVED'` (same
+`payin:<payInId>` cycle key), then advances `nextRunAt` to the next occurrence after now. The
+scheduler never splits an arbitrary collection balance, and missing ticks/months catches up
+once instead of replaying every missed period.
+
+`ENABLE_WORKERS=true` starts an in-process loop (interval `WORKER_INTERVAL_MS`) that drains the
+`jobs` table (`webhook.process`, `split.run`), reconciles due transfers, polls stale collection
+accounts via `listCredits` to recover missed pay-ins, reconciles provider balance against the
+ledger (audit alert only, no auto-correction), and periodically prunes finished jobs, expired
+rate-limit counters, expired idempotency keys and old processed webhook payloads.
 
 `GET /dashboard` composes the collection account (masked number), summed savings balances, the
 schedule, the five latest runs and five latest pay-ins. History and detail endpoints scope every
@@ -194,8 +211,11 @@ query by the authenticated user.
 | `POST /notifications/:id/read` | Mark one read |
 | `POST /notifications/read-all` | Mark all read |
 | `GET/PUT /notifications/preferences` | In-app and email preferences |
-| `GET /pay-ins/:id/receipt` | Receipt for a salary credit and its split |
+| `GET /pay-ins/:id/receipt` | JSON receipt for a salary credit and its split |
+| `GET /pay-ins/:id/receipt.pdf` | PDF salary receipt |
+| `GET /transfers/:id/receipt.pdf` | PDF payout receipt |
 | `GET /statements/transactions.csv?from&to` | Download pay-ins and payouts as CSV |
+| `GET /statements/transactions.pdf?from&to` | Download pay-ins and payouts as PDF |
 | `GET/PATCH /settings` | Display name and phone |
 
 Notifications are created for salary received, split completed/partially completed/failed,
@@ -207,8 +227,9 @@ Nodemailer using the `SMTP_*` settings, with the title/body escaped into a minim
 Receipts are deterministic (`PS-<pay-in id prefix>`) and include gross, provider fee, net, sender
 last four and the split run summary; the sender's full account number is never stored. Statements
 stream a quoted CSV with ISO timestamps and kobo integers, support an optional `from`/`to` window
-and neutralise spreadsheet formula injection. Profile settings cover the fields PaySplit owns;
-the email address stays with Clerk.
+and neutralise spreadsheet formula injection. PDF receipts/statements are produced by a small
+dependency-free PDF 1.4 writer (`apps/api/src/common/pdf.ts`, ASCII-safe, paginated). Profile
+settings cover the fields PaySplit owns; the email address stays with Clerk.
 
 ## Prerequisites
 
@@ -238,13 +259,15 @@ pnpm dev:web                  # http://localhost:3000
 
 | Command | What it does |
 | --- | --- |
-| `pnpm test` | All unit/property tests (Vitest + fast-check) |
+| `pnpm test` | All tests (unit, property, DB integration via embedded PGlite) |
 | `pnpm typecheck` | Strict TypeScript across packages |
 | `pnpm lint` / `pnpm format` | ESLint / Prettier |
 | `pnpm build` | Build shared, API and web |
 | `pnpm db:generate` | Prisma client |
 | `pnpm db:migrate` | Apply migrations |
 | `pnpm db:seed` | Idempotent demo data (user, wallets, rules, schedule, ₦600,000 credit) |
+| `pnpm verify:db` | Apply all migrations + run seed twice on embedded Postgres (PGlite) and prove 9 ledger/trigger checks |
+| `pnpm proof:providers` | Sanitized live HePaid/Dojah/SMTP proof checks (reports BLOCKED when credentials are absent) |
 | `pnpm --filter @paysplit/api db:validate` | Validate the Prisma schema |
 
 ## Deployment and demo
@@ -265,7 +288,8 @@ is safe because the scheduler catches up from `nextRunAt`.
 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `HEPAID_BASE_URL`, `HEPAID_SECRET_KEY`,
 `HEPAID_WEBHOOK_SECRET`, `HEPAID_FEE_ESTIMATE_KOBO`, `DOJAH_BASE_URL`, `DOJAH_APP_ID`,
 `DOJAH_SECRET_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`,
-`INTERNAL_TICK_SECRET`, `ENABLE_SANDBOX_SIMULATION`.
+`INTERNAL_TICK_SECRET`, `ENABLE_SANDBOX_SIMULATION`, `ENABLE_WORKERS`, `WORKER_INTERVAL_MS`,
+`WEBHOOK_EVENT_RETENTION_DAYS`, `JOB_RETENTION_DAYS`.
 
 All are validated with zod at API boot; the process refuses to start on a missing or malformed
 value and never prints the value. `.env.example` contains placeholders only. Production secrets
@@ -286,64 +310,51 @@ belong in the host dashboard (Vercel/Render), never in the repo.
 
 ## Testing
 
-Current suite:
+Current suite (`pnpm --filter @paysplit/api test`): **27 files, 146 tests passing** plus the
+shared package tests.
 
 - `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
   priority shortfall, provider minimum, 500-case property test), state machines.
-- `api` — 112 tests across 23 files: ledger postings and pay-in journal balance, HePaid webhook
-  HMAC (tampering, wrong secret, stale timestamp), credit-event mapping, pay-in idempotency,
-  collection-account gating and duplicate recovery, savings archive rules, beneficiary name
-  enquiry/duplicate/archive rules, rule ownership and shared-allocation validation, preview
-  amounts and masking, schedule next-run math, split-run planning and idempotency, transfer
-  mapping, failure/reversal journals and run aggregation, automatic pay-in runs, scheduler
-  catch-up and advancement, notification preference gating and email escaping, CSV quoting and
-  formula injection, env validation, Clerk guard and profile mapping, Dojah client, KYC
-  decisions/PII minimisation, disbursement gate.
+- `api` — ledger postings and pay-in journal balance, HePaid webhook HMAC (tampering, wrong
+  secret, stale timestamp), credit-event mapping, pay-in idempotency, collection-account gating
+  and duplicate recovery, savings archive rules, beneficiary name enquiry/duplicate/archive
+  rules, rule ownership and shared-allocation validation, preview amounts and masking, schedule
+  next-run math, split-run planning and idempotency, transfer mapping, failure/reversal journals
+  and run aggregation, automatic pay-in runs, scheduler catch-up and advancement, notification
+  preference gating and email escaping, CSV/PDF output, env validation, Clerk guard and profile
+  mapping, Dojah client with liveness, KYC decisions/PII minimisation, disbursement gate.
+- **DB integration (embedded real Postgres via PGlite)** — full split runs, idempotent replay,
+  webhook replay, concurrent same-cycle runs, scheduler catch-up, transfer failure/reversal,
+  insufficient funds, cross-user authorization across every resource, queued webhook → worker
+  processing, transfer reconciler success/failure/max-attempts, missed pay-in poller, provider
+  balance drift alert, fee adjustment journal, PDF receipts/statements, Postgres rate-limit
+  persistence and TTL cleanup. `pnpm verify:db` additionally proves migrations, seed
+  ₦600,000.00 balance, seed idempotency, unbalanced journal rejection, append-only ledger and
+  negative-balance rejection (9/9). See [`docs/PROOF.md`](docs/PROOF.md).
 
-`prisma validate` passes, and the hand-written init migration was compared against Prisma's
-generated SQL: 18 tables, 15 enums, zero column/type differences.
+`prisma validate` passes. Playwright flows remain blocked on the unbuilt web app.
 
-Integration tests against a real Postgres (ledger triggers, row locking, concurrency) and
-Playwright flows arrive with Phases 1–5.
+## Known limitations
 
-## Known limitations (Phase 7)
-
-- **No database has been migrated yet.** `prisma validate` and the offline schema/migration
-  comparison pass, but no Postgres was available, so the migrations have not been applied, the
-  seed has never run and the ledger triggers, KYC queries and user provisioning have not been
-  exercised against a real DB.
-- **The deployment has not been executed.** `render.yaml` and `docs/DEPLOYMENT.md` are written but
-  no Render/Neon deployment, webhook tunnel or external cron has been exercised.
-- **No Playwright pass.** The E2E suite depends on `apps/web`, which still cannot be installed.
-- **`apps/web` is uninstalled and unbuilt.** Clerk's Next.js SDK, TanStack Query and the KYC
-  form depend on it; the web install did not fit on the development machine's drive.
-- **No PDF receipts.** Receipts are JSON and statements are CSV; PDF generation was deliberately
-  cut (the design's cut line) to avoid a native rendering dependency.
-- **Email has never been sent.** Nodemailer is wired to `SMTP_*`, but no real mailbox or sandbox
-  SMTP server has been exercised, and email delivery is inline with the triggering request.
-- **Webhooks are untested against the provider.** Signature verification, dedupe and mapping are
-  unit-tested, but no HePaid delivery has reached this API. The sandbox simulator exists so the
-  ledger path can be exercised without a provider session.
+- **Live provider/SMTP proof is blocked in this environment.** No HePaid/Dojah/SMTP/Clerk/Neon
+  credentials, no public tunnel and no hosted Postgres account were available. HePaid/Dojah
+  endpoints were checked against current docs and `pnpm proof:providers` is ready, but no live
+  sandbox credit, signed webhook delivery, transfer or real email has been executed here. See
+  [`docs/PROOF.md`](docs/PROOF.md) for the exact checklist and how to capture sanitized evidence.
+- **Database verification uses embedded PGlite**, not Neon. It is real Postgres SQL (migrations,
+  triggers, constraints, seed idempotency all pass), but single-connection; true concurrent
+  multi-connection isolation and hosted deployment remain unverified.
+- **No hosted deployment has been executed.** `render.yaml` and `docs/DEPLOYMENT.md` are updated
+  for the worker env vars but no Render/Neon deployment, webhook tunnel or external cron has run.
+- **Stage C web app is not built.** The Figma file is not public and no MCP/screenshots were
+  available; `apps/web` remains the Phase 0 shell. Clerk sign-in, the 10 screens, TanStack Query,
+  forms and Playwright flows are still outstanding, and the development disk has limited free
+  space.
+- **Email has never been sent for real.** Nodemailer is wired to `SMTP_*` and unit-tested with a
+  fake transport; delivery remains a side effect that never fails a webhook/split. Test mode keys
+  and a sandbox mailbox are required for live proof.
 - **Dojah has no webhook in this build.** Verification is synchronous, so there is no pending
   webhook to reconcile; a timeout is recorded as `FAILED` with a provider error code and the user
-  can retry.
-- **No pay-in recovery job yet.** A missed webhook can be recovered from
-  `GET /virtual-accounts/{reference}/transactions`, but no job schedules that poll.
-- **Rate limiting is in-memory** (`@nestjs/throttler` default storage). A multi-instance deploy
-  needs shared storage.
-- Figma screens were not supplied, so `apps/web` uses baseline shadcn-compatible tokens in
-  `app/globals.css`. Swapping them is a single-file change.
-- **Webhook work is synchronous.** The credit webhook performs transfers inline; a slow provider
-  can push the response past HePaid's 10-second expectation even though the event is deduplicated.
-- **No missed-pay-in poller.** `listCredits` exists but nothing schedules it, so a webhook that is
-  never delivered leaves the credit unrecorded until recovered manually.
-- **Transfer fee is an estimate.** The initiation journal uses `HEPAID_FEE_ESTIMATE_KOBO`; the
-  provider's actual fee is logged when it differs but not reconciled, so the platform fee float
-  can drift.
-- **No retry worker.** An unknown provider outcome stays `PROCESSING` with `nextRetryAt` set;
-  `POST /transfers/:id/refresh` reconciles it manually. The tick only handles schedules, and
-  pg-boss is not installed.
-- **The per-user run lock is in-process.** Multiple API instances could plan concurrently; the
-  database's negative-balance trigger is the only cross-instance protection.
-- Bank list and name enquiry are written against HePaid but have never been called with real
-  credentials.
+  can retry. Liveness is required before `VERIFIED` (`LIVENESS_FAILED`).
+- **Figma screens were not supplied**, so `apps/web` uses baseline shadcn-compatible tokens in
+  `app/globals.css`.

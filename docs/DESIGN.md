@@ -1,7 +1,70 @@
-# PaySplit — Design Proposal (v0, awaiting approval)
+# PaySplit — Design
 
-Status: **proposal only, no application code written yet.**
-Scope: Monorepo layout, provider contracts, data model, ledger, split algorithm, idempotency/scheduler design, delivery plan, open questions.
+Status: **implemented API (Postgres + Prisma, NestJS) with database-verified ledger and
+reliability workers; Stage A live proof and Stage C web UI remain open.** See
+[`PROOF.md`](PROOF.md) for what has actually been executed and what is blocked, and
+`README.md` for the current endpoints and run instructions.
+
+Scope: Monorepo layout, provider contracts, data model, ledger, split algorithm,
+idempotency/scheduler design, delivery plan, open questions.
+
+## 0. Implementation update (2026-12-15)
+
+Where the implemented backend intentionally differs from or clarifies the original proposal:
+
+- **Event bus / queue**: instead of pg-boss, the repo ships a durable Postgres `jobs` table
+  (`FOR UPDATE SKIP LOCKED`, `attempts`, exponential backoff, `max_attempts`, `DONE/FAILED`)
+  processed by an in-process `WorkerService` when `ENABLE_WORKERS=true`. Queues:
+  `webhook.process` and `split.run`. No Redis and no new dependency.
+- **Webhook path is asynchronous**: `POST /webhooks/hepaid` verifies the signature on raw
+  bytes, dedupes and persists `webhook_events` (`RECEIVED`), enqueues `webhook.process`, and
+  returns 2xx. The worker applies transfer events, or ingests the credit + notification and
+  enqueues `split.run`. Replays return 2xx with `queued: false`.
+- **Single double-run rule (B1)**: a split run is triggered **only** by a pay-in. The webhook
+  path uses cycle key `payin:<payInId>`; manual runs use `manual:<userId>:<sha256(key)>`. The
+  scheduler **never** splits an arbitrary collection balance: each tick catches up pay-ins
+  still in `status='RECEIVED'` via the same `engine.runForPayIn(payInId)` path (same cycle
+  key) and advances `nextRunAt`; `/internal/tick` remains available for external cron.
+  `jobs` are deduplicated by queue+dedupe key.
+- **Cross-instance lock (B2)**: `SplitEngineService` takes a transaction-scoped Postgres
+  advisory lock (`pg_advisory_xact_lock(hashtext('split:' || userId))`), re-checks the cycle
+  key inside a serializable transaction, and retries `P2034`/`P2002` conflicts. No in-process
+  lock map. Collection balance is still protected by the negative-balance trigger.
+- **Transfers reconciler (B4)**: `TransferReconcilerService` polls due
+  `PENDING/PROCESSING` transfers with `nextRetryAt <= now`, applies `GET /transfers/{ref}`
+  via the shared state machine, and backs off 1m, 2m, 4m, 8m, 16m (cap) up to 5 attempts,
+  then marks `FAILED` with `manual_review`, reverses principal + fee and notifies.
+- **Missed pay-in poller (B4)**: `PayInPollerService` polls active collection accounts whose
+  `lastPolledAt` is stale using `GET /virtual-accounts/{ref}/transactions` (`listCredits`),
+  ingests unseen `Succeeded` credits via the same `PayInsService.ingestCredit`
+  (`source=POLL`), notifies and enqueues `split.run`.
+- **Provider balance reconciliation (B5)**: `BalanceReconcilerService` compares ledger
+  `provider_balance` with `GET /balances.available` and writes an audit alert on drift; it
+  never auto-corrects the ledger.
+- **Fee reconciliation (B5)**: the initiation journal uses `HEPAID_FEE_ESTIMATE_KOBO`; when
+  the provider returns an actual fee, `TransfersService` posts an append-only
+  `FEE_ADJUSTMENT` journal for `actual - estimated` and updates `transfers.fee_kobo`.
+  Provider-fee expense ends at the actual fee; replays are idempotent.
+- **KYC liveness**: Dojah `POST /api/v1/ml/liveness` runs first; `VERIFIED` requires a passed
+  liveness check plus the ID/selfie match. Liveness score (0–100) is stored; raw images and
+  ID numbers are never stored/logged. Failed liveness → `FAILED` with `LIVENESS_FAILED`.
+- **PDFs (B6)**: dependency-free PDF 1.4 writer (`src/common/pdf.ts`) backs `GET
+  /pay-ins/:id/receipt.pdf`, `GET /transfers/:id/receipt.pdf` and
+  `GET /statements/transactions.pdf` alongside JSON/CSV.
+- **Demo action (B7)**: `POST /sandbox/pay-ins/simulate` is clearly labelled demo-only,
+  blocked in production, returns `demoOnly: true, providerFundsMoved: false`, and runs the
+  same ingest + notification + queued split path. Real sandbox credits still require
+  Monnify's Bank Simulator paying the Wema (`035`) account.
+- **Rate limiting and idempotency (B8)**: global throttling uses
+  `PostgresThrottlerStorage` backed by `rate_limit_counters` so counters survive restarts and
+  are shared across instances. Manual-run idempotency records are persisted in
+  `idempotency_keys` (24h TTL cleanup); `split_runs.cycle_key` remains the permanent
+  double-spend guard. Cleanup also prunes finished jobs, expired counters and processed
+  webhooks using `JOB_RETENTION_DAYS` / `WEBHOOK_EVENT_RETENTION_DAYS`.
+- **Local DB verification**: embedded PGlite over a socket (`pnpm verify:db`) is used where
+  Neon/Docker is unavailable; real multi-connection concurrency remains unproven (see
+  `PROOF.md`).
+
 
 ---
 

@@ -9,5 +9,6 @@ import { WebhooksController } from './webhooks.controller';
   imports: [PayinsModule, TransfersModule, SplitsModule],
   controllers: [WebhooksController],
   providers: [WebhookEventsService],
+  exports: [WebhookEventsService],
 })
 export class WebhooksModule {}

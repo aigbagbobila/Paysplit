@@ -28,6 +28,7 @@ export type JournalKind =
   | 'TRANSFER_INITIATED'
   | 'TRANSFER_FAILED'
   | 'TRANSFER_REVERSED'
+  | 'FEE_ADJUSTMENT'
   | 'REVERSAL';
 
 export interface Posting {
@@ -338,6 +339,47 @@ export function transferReversedJournal(input: TransferPostingInput): JournalDra
     currency: input.currency,
     postings,
     metadata: { splitRunId: input.splitRunId, ruleId: input.ruleId },
+  });
+}
+
+/**
+ * Actual provider fee differed from the estimate recorded at initiation.
+ * Positive delta (actual > estimate): extra fee expense, less provider balance.
+ * Negative delta: refund the over-estimate back to provider balance.
+ */
+export function feeAdjustmentJournal(input: {
+  reference: string;
+  occurredAt: Date;
+  providerFeeDeltaKobo: bigint;
+  transferId: string;
+  currency: Currency;
+}): JournalDraft {
+  if (input.providerFeeDeltaKobo === 0n) {
+    throw new LedgerError('INVALID_FEE', 'Fee adjustment must be non-zero.');
+  }
+  const absolute = input.providerFeeDeltaKobo < 0n ? -input.providerFeeDeltaKobo : input.providerFeeDeltaKobo;
+  const feeIsHigher = input.providerFeeDeltaKobo > 0n;
+  const postings: Posting[] = [
+    {
+      accountCode: feeIsHigher ? PROVIDER_FEE_EXPENSE : PROVIDER_BALANCE,
+      direction: 'DEBIT',
+      amountKobo: absolute,
+      currency: input.currency,
+    },
+    {
+      accountCode: feeIsHigher ? PROVIDER_BALANCE : PROVIDER_FEE_EXPENSE,
+      direction: 'CREDIT',
+      amountKobo: absolute,
+      currency: input.currency,
+    },
+  ];
+  return buildJournal({
+    kind: 'FEE_ADJUSTMENT',
+    reference: input.reference,
+    occurredAt: input.occurredAt,
+    currency: input.currency,
+    postings,
+    metadata: { transferId: input.transferId },
   });
 }
 

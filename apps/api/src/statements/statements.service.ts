@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { formatKobo } from '@paysplit/shared';
+import { renderPdf } from '../common/pdf';
 import { PrismaService } from '../prisma/prisma.service';
 import { toCsv } from './csv';
 import type { StatementRow } from './csv';
@@ -19,7 +21,7 @@ function dateFilter(range: StatementRange): { gte?: Date; lte?: Date } {
 export class StatementsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async transactionsCsv(userId: string, range: StatementRange): Promise<string> {
+  private async rows(userId: string, range: StatementRange): Promise<StatementRow[]> {
     const window = dateFilter(range);
     const [payIns, transfers] = await Promise.all([
       this.prisma.payIn.findMany({
@@ -68,6 +70,34 @@ export class StatementsService {
     ];
 
     rows.sort((a, b) => a.date.getTime() - b.date.getTime());
-    return toCsv(rows);
+    return rows;
+  }
+
+  async transactionsCsv(userId: string, range: StatementRange): Promise<string> {
+    return toCsv(await this.rows(userId, range));
+  }
+
+  async transactionsPdf(userId: string, range: StatementRange): Promise<Buffer> {
+    const rows = await this.rows(userId, range);
+    const rangeLine =
+      range.from || range.to
+        ? `Period: ${range.from?.toISOString() ?? 'start'} to ${range.to?.toISOString() ?? 'now'}`
+        : 'Period: all time';
+    const lines = [
+      rangeLine,
+      `Transactions: ${rows.length}`,
+      '',
+      'Date (UTC) | Type | Reference | Description | Amount | Status',
+      ...rows.map(
+        (row) =>
+          `${row.date.toISOString()} | ${row.type} | ${row.reference} | ${row.description} | ` +
+          `${row.direction} ${formatKobo(row.amountKobo)} | ${row.status}`,
+      ),
+    ];
+    return renderPdf({
+      title: 'PaySplit Transactions Statement',
+      lines,
+      footer: 'Test mode statement. Amounts are in Nigerian Naira.',
+    });
   }
 }

@@ -82,8 +82,6 @@ export interface SplitRunView {
 @Injectable()
 export class SplitEngineService {
   private readonly logger = new Logger(SplitEngineService.name);
-  /** Serialises runs per user in this process; the DB constraints still guard. */
-  private readonly locks = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -92,10 +90,29 @@ export class SplitEngineService {
   ) {}
 
   async runManual(userId: string, idempotencyKey: string): Promise<SplitRunView> {
-    const cycleKey = `manual:${userId}:${createHash('sha256')
-      .update(idempotencyKey)
-      .digest('hex')}`;
-    return this.runWithKey(userId, cycleKey, idempotencyKey, { triggeredBy: 'MANUAL' });
+    const keyHash = createHash('sha256').update(idempotencyKey).digest('hex');
+    const cycleKey = `manual:${userId}:${keyHash}`;
+    const run = await this.runWithKey(userId, cycleKey, idempotencyKey, {
+      triggeredBy: 'MANUAL',
+    });
+    // Persist the API idempotency record (24h TTL cleanup); split_runs.cycle_key
+    // remains the permanent financial guard against double execution.
+    try {
+      await this.prisma.idempotencyKey.upsert({
+        where: { key: cycleKey },
+        create: {
+          key: cycleKey,
+          userId,
+          endpoint: 'POST /splits/run',
+          resourceId: run.id,
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+        update: {},
+      });
+    } catch {
+      this.logger.warn('Could not record the idempotency key');
+    }
+    return run;
   }
 
   /**
@@ -109,36 +126,24 @@ export class SplitEngineService {
     });
     if (!payIn) return null;
 
+    // Link the run to the user's pay schedule (if any) for cycle reporting.
+    // The cycle key stays `payin:<payInId>`: the pay-in is the salary identity,
+    // so the webhook, a retry and the scheduler catch-up all converge on one run.
+    const schedule = await this.prisma.paySchedule.findUnique({
+      where: { userId: payIn.userId },
+      select: { id: true },
+    });
+
     try {
       return await this.runWithKey(payIn.userId, `payin:${payIn.id}`, null, {
         triggeredBy: 'WEBHOOK',
         grossKobo: payIn.grossKobo,
         payInId: payIn.id,
+        ...(schedule ? { scheduleId: schedule.id } : {}),
       });
     } catch (error) {
       if (error instanceof BadRequestException) {
         this.logger.warn('Automatic split skipped; the pay-in stays unsplit');
-        return null;
-      }
-      throw error;
-    }
-  }
-
-  async runScheduled(
-    userId: string,
-    scheduleId: string,
-    occurrence: Date,
-  ): Promise<SplitRunView | null> {
-    try {
-      return await this.runWithKey(
-        userId,
-        `schedule:${scheduleId}:${occurrence.toISOString()}`,
-        null,
-        { triggeredBy: 'MANUAL', scheduleId },
-      );
-    } catch (error) {
-      if (error instanceof BadRequestException) {
-        this.logger.warn('Scheduled split skipped; no balance or no rules');
         return null;
       }
       throw error;
@@ -176,14 +181,44 @@ export class SplitEngineService {
       return this.getRun(userId, existing.id);
     }
 
-    const runId = await this.withLock(userId, async () => {
-      const raced = await this.prisma.splitRun.findUnique({ where: { cycleKey } });
-      if (raced) return raced.id;
-      return this.createRun(userId, cycleKey, idempotencyKey, plan);
-    });
+    let runId: string;
+    try {
+      runId = await this.createRunWithRetry(userId, cycleKey, idempotencyKey, plan);
+    } catch (error) {
+      // A concurrent instance won the cycle-key unique constraint.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const raced = await this.prisma.splitRun.findUnique({ where: { cycleKey } });
+        if (raced) {
+          runId = raced.id;
+        } else {
+          throw error;
+        }
+      } else {
+        throw error;
+      }
+    }
 
     await this.executePending(runId, userId);
     return this.getRun(userId, runId);
+  }
+
+  /** Retries serializable write conflicts from concurrent instances. */
+  private async createRunWithRetry(
+    userId: string,
+    cycleKey: string,
+    idempotencyKey: string | null,
+    plan: RunPlan,
+  ): Promise<string> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.createRun(userId, cycleKey, idempotencyKey, plan);
+      } catch (error) {
+        const retryable =
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          (error.code === 'P2034' || (error.code === 'P2002' && attempt < 1));
+        if (!retryable || attempt >= 2) throw error;
+      }
+    }
   }
 
   private async createRun(
@@ -194,6 +229,13 @@ export class SplitEngineService {
   ): Promise<string> {
     return this.prisma.$transaction(
       async (tx) => {
+        // Cross-instance serialization: the lock is held until the transaction
+        // ends. A second API instance waits, then sees the cycle key below.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`split:${userId}`}))`;
+
+        const raced = await tx.splitRun.findUnique({ where: { cycleKey }, select: { id: true } });
+        if (raced) return raced.id;
+
         const balance = await this.ledger.getBalanceInTransaction(
           tx,
           collectionAccountCode(userId),
@@ -401,17 +443,6 @@ export class SplitEngineService {
       message: 'The split rules are invalid.',
       details: issues.map((issue) => ({ path: issue.ruleId ?? 'rules', message: issue.message })),
     });
-  }
-
-  private async withLock<T>(userId: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(userId) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(work);
-    this.locks.set(userId, next);
-    try {
-      return await next;
-    } finally {
-      if (this.locks.get(userId) === next) this.locks.delete(userId);
-    }
   }
 
   private toView(run: RunWithItems): SplitRunView {

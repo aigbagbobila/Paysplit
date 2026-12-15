@@ -30,6 +30,7 @@ export interface CreateVirtualAccountInput {
   reference: string;
   customer: { email: string; name?: string | null; externalId?: string | null };
   accountName?: string;
+  currency: 'NGN';
   identity: { type: 'Bvn' | 'Nin'; number: string };
   metadata?: Record<string, string>;
 }
