@@ -14,8 +14,16 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { provisionCollectionSchema, savingsWalletNameSchema } from './accounts.dto';
-import type { ProvisionCollectionInput, SavingsWalletNameInput } from './accounts.dto';
+import {
+  createSavingsWalletSchema,
+  provisionCollectionSchema,
+  updateSavingsWalletSchema,
+} from './accounts.dto';
+import type {
+  CreateSavingsWalletInput,
+  ProvisionCollectionInput,
+  UpdateSavingsWalletInput,
+} from './accounts.dto';
 import { AccountsService } from './accounts.service';
 import type { CollectionAccountView, SavingsWalletView } from './accounts.service';
 
@@ -56,22 +64,22 @@ export class AccountsController {
 
   @Post('savings')
   @HttpCode(201)
-  @ApiOperation({ summary: 'Create a savings wallet' })
+  @ApiOperation({ summary: 'Create a wallet (savings, bills or goal) with an optional target' })
   createSavings(
     @CurrentUser() user: AuthenticatedUser,
-    @Body(new ZodValidationPipe(savingsWalletNameSchema)) body: SavingsWalletNameInput,
+    @Body(new ZodValidationPipe(createSavingsWalletSchema)) body: CreateSavingsWalletInput,
   ): Promise<SavingsWalletView> {
-    return this.accounts.createSavings(user.id, body.name);
+    return this.accounts.createSavings(user.id, body);
   }
 
   @Patch('savings/:id')
-  @ApiOperation({ summary: 'Rename a savings wallet' })
-  renameSavings(
+  @ApiOperation({ summary: 'Update a wallet name, type, purpose or target' })
+  updateSavings(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body(new ZodValidationPipe(savingsWalletNameSchema)) body: SavingsWalletNameInput,
+    @Body(new ZodValidationPipe(updateSavingsWalletSchema)) body: UpdateSavingsWalletInput,
   ): Promise<SavingsWalletView> {
-    return this.accounts.renameSavings(user.id, id, body.name);
+    return this.accounts.updateSavings(user.id, id, body);
   }
 
   @Delete('savings/:id')

@@ -20,10 +20,12 @@ import { KycModule } from './kyc/kyc.module';
 import { LedgerModule } from './ledger/ledger.module';
 import { PayinsModule } from './payins/payins.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { ProfileModule } from './profile/profile.module';
 import { PrismaService } from './prisma/prisma.service';
 import { HepaidModule } from './providers/hepaid/hepaid.module';
 import { SandboxModule } from './sandbox/sandbox.module';
 import { SplitsModule } from './splits/splits.module';
+import { TransactionsModule } from './transactions/transactions.module';
 import { TransfersModule } from './transfers/transfers.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 
@@ -51,8 +53,10 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     SplitsModule,
     InternalModule,
     NotificationsModule,
+    ProfileModule,
     SettingsModule,
     StatementsModule,
+    TransactionsModule,
     TransfersModule,
     KycModule,
     PayinsModule,

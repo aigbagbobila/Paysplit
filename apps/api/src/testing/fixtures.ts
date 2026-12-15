@@ -16,8 +16,11 @@ import type {
   HepaidTransfer,
   PagedResult,
 } from '../providers/hepaid/hepaid.client';
+import { DashboardService } from '../dashboard/dashboard.service';
+import { ProfileService } from '../profile/profile.service';
 import { SettingsService } from '../settings/settings.service';
 import { StatementsService } from '../statements/statements.service';
+import { TransactionsService } from '../transactions/transactions.service';
 import { BeneficiariesService } from '../beneficiaries/beneficiaries.service';
 import { BalanceReconcilerService } from '../jobs/balance-reconciler.service';
 import { JobQueueService } from '../jobs/job-queue.service';
@@ -33,17 +36,19 @@ import type { TestDatabase } from './db-harness';
 
 /** Minimal in-memory HePaid double; the database and ledger stay real. */
 export class FakeHepaidClient implements HepaidClient {
-  createTransferImpl: (input: CreateTransferInput, idempotencyKey: string) => Promise<HepaidTransfer> =
-    async (input) => ({
-      id: `hp_${input.reference}`,
-      reference: input.reference,
-      status: 'Succeeded',
-      amount: input.amount,
-      fee: 5_000,
-      currency: 'NGN',
-      recipient: input.recipient,
-      failureReason: null,
-    });
+  createTransferImpl: (
+    input: CreateTransferInput,
+    idempotencyKey: string,
+  ) => Promise<HepaidTransfer> = async (input) => ({
+    id: `hp_${input.reference}`,
+    reference: input.reference,
+    status: 'Succeeded',
+    amount: input.amount,
+    fee: 5_000,
+    currency: 'NGN',
+    recipient: input.recipient,
+    failureReason: null,
+  });
 
   getTransferImpl: (reference: string) => Promise<HepaidTransfer> = async (reference) => ({
     id: `hp_${reference}`,
@@ -97,11 +102,7 @@ export class FakeHepaidClient implements HepaidClient {
   async listBanks() {
     return [{ code: '057', name: 'Zenith Bank', logoUrl: null }];
   }
-  async resolveBankAccount(input: {
-    currency: 'NGN';
-    bankCode: string;
-    accountNumber: string;
-  }) {
+  async resolveBankAccount(input: { currency: 'NGN'; bankCode: string; accountNumber: string }) {
     return this.resolveBankAccountImpl(input);
   }
   async createTransfer(input: CreateTransferInput, idempotencyKey: string) {
@@ -130,6 +131,9 @@ export interface TestFixture {
   scheduler: SchedulerService;
   settings: SettingsService;
   statements: StatementsService;
+  profile: ProfileService;
+  transactions: TransactionsService;
+  dashboard: DashboardService;
   jobs: JobQueueService;
   worker: WorkerService;
   transferReconciler: TransferReconcilerService;
@@ -165,23 +169,10 @@ export function buildFixture(db: TestDatabase): TestFixture {
   const engine = new SplitEngineService(prisma, ledger, transfers);
   const payIns = new PayInsService(prisma, ledger);
   const jobs = new JobQueueService(prisma);
-  const webhooks = new WebhookEventsService(
-    prisma,
-    payIns,
-    transfers,
-    engine,
-    notifications,
-    jobs,
-  );
+  const webhooks = new WebhookEventsService(prisma, payIns, transfers, engine, notifications, jobs);
   const scheduler = new SchedulerService(prisma, engine);
   const transferReconciler = new TransferReconcilerService(prisma, hepaid, transfers);
-  const payInPoller = new PayInPollerService(
-    prisma,
-    hepaid,
-    payIns,
-    notifications,
-    jobs,
-  );
+  const payInPoller = new PayInPollerService(prisma, hepaid, payIns, notifications, jobs);
   const balanceReconciler = new BalanceReconcilerService(ledger, audit, hepaid);
   const worker = new WorkerService(
     jobs,
@@ -211,6 +202,9 @@ export function buildFixture(db: TestDatabase): TestFixture {
     scheduler,
     settings: new SettingsService(prisma),
     statements: new StatementsService(prisma),
+    profile: new ProfileService(prisma),
+    transactions: new TransactionsService(prisma),
+    dashboard: new DashboardService(prisma, accounts, payIns, engine),
     jobs,
     worker,
     transferReconciler,
@@ -271,6 +265,12 @@ export async function createTestUser(
       email: `${name}_${suffix}@paysplit.test`,
       fullName: `Test ${name}`,
       onboardingStatus: 'COMPLETE',
+      onboardingStep: 'COMPLETE',
+      employerName: 'Test Employer',
+      expectedSalaryKobo: 60_000_000n,
+      expectedPayday: 25,
+      verificationCountry: 'NG',
+      verificationLocation: 'Lagos',
     },
   });
   await fixture.prisma.kycVerification.create({
@@ -334,6 +334,7 @@ export async function createTestUser(
       data: [
         {
           userId: user.id,
+          name: 'Rent',
           kind: 'FIXED',
           fixedAmountKobo: 5_000_000n,
           destinationType: 'SAVINGS',
@@ -343,6 +344,7 @@ export async function createTestUser(
         },
         {
           userId: user.id,
+          name: 'Mother support',
           kind: 'FIXED',
           fixedAmountKobo: 10_000_000n,
           destinationType: 'BENEFICIARY',
@@ -352,6 +354,7 @@ export async function createTestUser(
         },
         {
           userId: user.id,
+          name: 'Savings 10%',
           kind: 'PERCENT',
           percentBps: 1_000,
           destinationType: 'SAVINGS',

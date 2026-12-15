@@ -61,6 +61,31 @@ describe('KycService', () => {
     );
   });
 
+  it('lists supported Nigerian IDs and clearly marks international IDs unsupported', () => {
+    const options = service.getOptions();
+    expect(options.supported.map((item) => item.idType)).toEqual(['BVN', 'NIN']);
+    expect(options.unsupported.map((item) => item.idType)).toEqual(['PASSPORT', 'DRIVERS_LICENCE']);
+    expect(options.livenessRequired).toBe(true);
+    expect(options.unsupported.every((item) => item.reason.length > 0)).toBe(true);
+  });
+
+  it('rejects an unsupported international ID before calling the provider', async () => {
+    findUnique.mockResolvedValue(null);
+    try {
+      await service.submit('user_1', {
+        idType: 'PASSPORT',
+        idNumber: 'A1234567',
+        selfieImage: 'AAAA',
+      });
+      expect.unreachable('should have thrown');
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(422);
+    }
+    expect(verify).not.toHaveBeenCalled();
+    expect(checkLiveness).not.toHaveBeenCalled();
+  });
+
   it('returns NOT_STARTED when the user has no KYC row', async () => {
     findUnique.mockResolvedValue(null);
     await expect(service.getStatus('user_1')).resolves.toMatchObject({

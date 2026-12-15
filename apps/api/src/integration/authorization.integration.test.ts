@@ -2,12 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestDatabase } from '../testing/db-harness';
 import type { TestDatabase } from '../testing/db-harness';
-import {
-  buildFixture,
-  createTestUser,
-  creditPayIn,
-  resetDatabase,
-} from '../testing/fixtures';
+import { buildFixture, createTestUser, creditPayIn, resetDatabase } from '../testing/fixtures';
 import type { TestFixture, TestUser } from '../testing/fixtures';
 
 describe('DB integration — cross-user authorization', () => {
@@ -72,6 +67,7 @@ describe('DB integration — cross-user authorization', () => {
       f.rules.replace(alice.id, {
         rules: [
           {
+            name: 'Stolen beneficiary',
             kind: 'FIXED',
             fixedAmountKobo: 1_000_000n,
             destinationType: 'BENEFICIARY',
@@ -86,6 +82,7 @@ describe('DB integration — cross-user authorization', () => {
       f.rules.replace(alice.id, {
         rules: [
           {
+            name: 'Stolen wallet',
             kind: 'FIXED',
             fixedAmountKobo: 1_000_000n,
             destinationType: 'SAVINGS',
@@ -137,9 +134,9 @@ describe('DB integration — cross-user authorization', () => {
   it('scopes savings wallets and the collection account', async () => {
     const wallets = await f.accounts.listSavings(alice.id);
     expect(wallets.some((wallet) => wallet.id === bob.walletId)).toBe(false);
-    await expect(
-      f.accounts.renameSavings(alice.id, bob.walletId, 'Stolen'),
-    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(f.accounts.renameSavings(alice.id, bob.walletId, 'Stolen')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
     await expect(f.accounts.archiveSavings(alice.id, bob.walletId)).rejects.toBeInstanceOf(
       NotFoundException,
     );
@@ -147,6 +144,26 @@ describe('DB integration — cross-user authorization', () => {
     const collection = await f.accounts.getCollection(alice.id);
     expect(collection?.accountName).toContain('alice');
     expect(collection?.accountName).not.toContain('bob');
+  });
+
+  it('scopes the unified transaction feed and detail', async () => {
+    const feed = await f.transactions.list(alice.id, { limit: 50 });
+    expect(feed.items.some((item) => item.payInId === bobPayInId)).toBe(false);
+    expect(feed.items.some((item) => item.transferId === bobTransferId)).toBe(false);
+    await expect(
+      f.transactions.detail(alice.id, `transfer:${bobTransferId}`),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(f.transactions.detail(alice.id, `payin:${bobPayInId}`)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('scopes profile and onboarding state to the authenticated user', async () => {
+    const profile = await f.profile.get(alice.id);
+    expect(profile.email).toBe(alice.email);
+    expect(profile.email).not.toBe(bob.email);
+    const checklist = await f.profile.checklist(alice.id);
+    expect(checklist.items.length).toBeGreaterThan(0);
   });
 
   it('scopes statements to the authenticated user', async () => {
