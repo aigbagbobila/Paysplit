@@ -28,6 +28,7 @@ import {
 import { useApi, useAuthState } from '@/components/providers';
 import { useToast } from '@/components/toast';
 import { PageHeader } from '@/components/page-header';
+import { SimulateSalaryButton } from '@/components/simulate-salary-button';
 import {
   Badge,
   Button,
@@ -1095,6 +1096,9 @@ export default function SplitRulesPage() {
               <Button className="mt-4 w-full" onClick={openRunDialog}>
                 <Play aria-hidden="true" className="h-4 w-4" /> Run split now
               </Button>
+              <div className="mt-2 flex justify-center">
+                <SimulateSalaryButton defaultAmountKobo={profileQuery.data?.expectedSalaryKobo ?? null} />
+              </div>
             </Card>
           </section>
         </aside>

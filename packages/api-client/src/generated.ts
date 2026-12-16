@@ -34,6 +34,7 @@ export const API_OPERATIONS = {
   "/statements/transactions.pdf": { get: true },
   "/transactions": { get: true },
   "/transactions/{id}": { get: true },
+  "/sandbox/status": { get: true },
   "/sandbox/pay-ins/simulate": { post: true },
 } as const;
 
