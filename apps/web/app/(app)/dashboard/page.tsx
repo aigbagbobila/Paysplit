@@ -17,19 +17,16 @@ import { useApi, useAuthState } from '@/components/providers';
 import { useDownload } from '@/lib/download';
 import { useToast } from '@/components/toast';
 import {
-  categoryForTransaction,
   formatDate,
   formatDayMonth,
   formatKobo,
   formatShortDate,
   greetingForNow,
-  initials,
   percentFromBps,
   walletAccent,
 } from '@/lib/format';
 import {
   Badge,
-  Button,
   Card,
   EmptyState,
   ErrorState,

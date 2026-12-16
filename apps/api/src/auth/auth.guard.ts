@@ -16,6 +16,13 @@ interface AuthRequest {
   auth?: { sessionId?: string };
 }
 
+/** Local dev-bridge tokens use this prefix and are never valid in production. */
+export const DEV_TOKEN_PREFIX = 'dev_';
+
+export function isDevToken(token: string): boolean {
+  return token.startsWith(DEV_TOKEN_PREFIX);
+}
+
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
@@ -40,6 +47,11 @@ export class AuthGuard implements CanActivate {
     const token = header.slice('Bearer '.length).trim();
     if (!token) {
       throw new UnauthorizedException('Authentication required');
+    }
+
+    // Dev-bridge tokens can never authenticate against a production API.
+    if (process.env.NODE_ENV === 'production' && isDevToken(token)) {
+      throw new UnauthorizedException('Invalid or expired session');
     }
 
     const claims = await this.verifier.verify(token);

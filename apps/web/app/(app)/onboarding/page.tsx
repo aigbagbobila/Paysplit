@@ -105,7 +105,6 @@ export default function OnboardingPage() {
     );
   }
 
-  const collectionItem = checklist.items.find((item) => item.key === 'collection_account');
   const kycComplete = checklist.items.find((item) => item.key === 'kyc')?.complete;
 
   return (
