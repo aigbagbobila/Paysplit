@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Download } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Download, RefreshCw } from 'lucide-react';
 import { useApi, useAuthState } from '@/components/providers';
 import { useDownload } from '@/lib/download';
 import { useToast } from '@/components/toast';
@@ -16,6 +16,7 @@ export default function TransactionDetailPage() {
   const params = useParams<{ id: string }>();
   const id = decodeURIComponent(params.id ?? '');
   const api = useApi();
+  const queryClient = useQueryClient();
   const download = useDownload();
   const { toast } = useToast();
   const { isSignedIn } = useAuthState();
@@ -24,6 +25,32 @@ export default function TransactionDetailPage() {
     queryKey: ['transaction', id],
     queryFn: () => api.getTransaction(id),
     enabled: isSignedIn && Boolean(id),
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: (transferId: string) => api.refreshTransfer(transferId),
+    onSuccess: (updated) => {
+      const result = updated as { status?: string; failureReason?: string | null } | null;
+      toast({
+        title: result?.status === 'FAILED' ? 'Payout is still failed' : 'Payout status refreshed',
+        description:
+          result?.status === 'FAILED'
+            ? result?.failureReason || 'The provider still reports a failure. Check the recipient details.'
+            : 'The latest status from the provider is now shown.',
+        variant: result?.status === 'FAILED' ? 'error' : 'success',
+      });
+      void queryClient.invalidateQueries({ queryKey: ['transaction', id] });
+      void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+    onError: (error) => {
+      toast({
+        title: 'Could not retry the failed item',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'error',
+      });
+    },
   });
 
   if (!isSignedIn) return null;
@@ -108,13 +135,22 @@ export default function TransactionDetailPage() {
             ))}
           </dl>
           <div className="mt-5 flex flex-wrap gap-2">
-            {transaction.payInId ? (
-              <Link
-                href={`/receipts?payIn=${transaction.payInId}`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            {transaction.transferId &&
+            ['FAILED', 'PENDING', 'PROCESSING'].includes(transaction.status) ? (
+              <Button
+                variant="outline"
+                size="sm"
+                loading={retryMutation.isPending}
+                onClick={() => retryMutation.mutate(transaction.transferId as string)}
               >
-                View salary receipt
-              </Link>
+                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                {transaction.status === 'FAILED' ? 'Retry failed item' : 'Refresh status'}
+              </Button>
+            ) : null}
+            {transaction.payInId || transaction.transferId ? (
+              <Button variant="outline" size="sm" onClick={() => void exportReceipt()}>
+                <Download aria-hidden="true" className="h-3.5 w-3.5" /> Download PDF receipt
+              </Button>
             ) : null}
             <Link
               href="/transactions"

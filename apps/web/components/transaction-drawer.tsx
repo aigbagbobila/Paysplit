@@ -2,8 +2,8 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
-import { Download, ExternalLink, X } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Download, ExternalLink, RefreshCw, X } from 'lucide-react';
 import { useApi } from './providers';
 import { useDownload } from '@/lib/download';
 import { useToast } from './toast';
@@ -19,6 +19,7 @@ export function TransactionDrawer({
   onClose: () => void;
 }) {
   const api = useApi();
+  const queryClient = useQueryClient();
   const download = useDownload();
   const { toast } = useToast();
 
@@ -26,6 +27,32 @@ export function TransactionDrawer({
     queryKey: ['transaction', transactionId],
     queryFn: () => api.getTransaction(transactionId as string),
     enabled: Boolean(transactionId),
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: (transferId: string) => api.refreshTransfer(transferId),
+    onSuccess: (updated) => {
+      const result = updated as { status?: string; failureReason?: string | null } | null;
+      toast({
+        title: result?.status === 'FAILED' ? 'Payout is still failed' : 'Payout status refreshed',
+        description:
+          result?.status === 'FAILED'
+            ? result?.failureReason || 'The provider still reports a failure. Check the recipient details.'
+            : 'The latest status from the provider is now shown.',
+        variant: result?.status === 'FAILED' ? 'error' : 'success',
+      });
+      void queryClient.invalidateQueries({ queryKey: ['transaction', transactionId] });
+      void queryClient.invalidateQueries({ queryKey: ['transactions'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+    onError: (error) => {
+      toast({
+        title: 'Could not retry the failed item',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'error',
+      });
+    },
   });
 
   useEffect(() => {
@@ -212,9 +239,23 @@ export function TransactionDrawer({
                 >
                   Open full page <ExternalLink className="h-3.5 w-3.5" />
                 </Link>
-                <Button variant="outline" size="sm" onClick={() => void exportPdf()}>
-                  <Download aria-hidden="true" className="h-3.5 w-3.5" /> Export
-                </Button>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {transaction.transferId &&
+                  ['FAILED', 'PENDING', 'PROCESSING'].includes(transaction.status) ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      loading={retryMutation.isPending}
+                      onClick={() => retryMutation.mutate(transaction.transferId as string)}
+                    >
+                      <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                      {transaction.status === 'FAILED' ? 'Retry failed item' : 'Refresh status'}
+                    </Button>
+                  ) : null}
+                  <Button variant="outline" size="sm" onClick={() => void exportPdf()}>
+                    <Download aria-hidden="true" className="h-3.5 w-3.5" /> Export
+                  </Button>
+                </div>
               </div>
             </div>
           </>
