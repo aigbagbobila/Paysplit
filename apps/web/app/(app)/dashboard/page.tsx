@@ -37,6 +37,7 @@ import { PageHeader } from '@/components/page-header';
 import { PartitionDonut, SalaryFlowChart } from '@/components/charts';
 import { TransactionDrawer } from '@/components/transaction-drawer';
 import { TransactionTable } from '@/components/transaction-table';
+import { SimulateSalaryButton } from '@/components/simulate-salary-button';
 
 type ActivityFilter = 'all' | 'wallet' | 'beneficiary';
 
@@ -154,6 +155,7 @@ export default function DashboardPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <SimulateSalaryButton dark defaultAmountKobo={profile?.expectedSalaryKobo ?? null} />
             <button
               type="button"
               onClick={() => void exportStatement()}

@@ -450,6 +450,7 @@ export interface ApiClient {
   ): Promise<NotificationPreferences>;
   getSettings(): Promise<Settings>;
   updateSettings(input: { fullName?: string | null; phone?: string | null }): Promise<Settings>;
+  getSandboxStatus(): Promise<{ enabled: boolean; demoOnly: true }>;
   simulateSalary(grossKobo: Kobo): Promise<{
     simulated: true;
     demoOnly: true;
@@ -549,6 +550,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       request('/notifications/preferences', json('PUT', input)),
     getSettings: () => request('/settings'),
     updateSettings: (input) => request('/settings', json('PATCH', input)),
+    getSandboxStatus: () => request('/sandbox/status'),
     simulateSalary: (grossKobo) =>
       request('/sandbox/pay-ins/simulate', json('POST', { grossKobo })),
     listPayIns: (limit = 20) => request(`/pay-ins?limit=${String(limit)}`),

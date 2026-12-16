@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   HttpCode,
+  Get,
   Inject,
   NotFoundException,
   Post,
@@ -45,6 +46,12 @@ export class SandboxController {
     private readonly notifications: NotificationsService,
     private readonly jobs: JobQueueService,
   ) {}
+
+  @Get('status')
+  @ApiOperation({ summary: 'Whether demo-only salary simulation is enabled in this environment' })
+  status(): { enabled: boolean; demoOnly: true } {
+    return { enabled: this.env.ENABLE_SANDBOX_SIMULATION, demoOnly: true };
+  }
 
   @Post('pay-ins/simulate')
   @HttpCode(202)

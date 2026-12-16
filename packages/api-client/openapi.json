@@ -929,6 +929,26 @@
         ]
       }
     },
+    "/sandbox/status": {
+      "get": {
+        "operationId": "SandboxController_status",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Whether demo-only salary simulation is enabled in this environment",
+        "tags": [
+          "sandbox"
+        ]
+      }
+    },
     "/sandbox/pay-ins/simulate": {
       "post": {
         "description": "DEMO ONLY. Development/demo action, blocked in production. Runs the same pay-in, ledger and queued split path as a HePaid webhook using a synthetic provider transaction id, and clearly reports providerFundsMoved=false. Real sandbox credits come from paying the collection account at Monnify’s bank simulator; HePaid has no credit-simulation endpoint.",
