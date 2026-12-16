@@ -483,7 +483,6 @@ export default function KycPage() {
             <div className="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50">
               {selfie ? (
                 <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={`data:image/jpeg;base64,${selfie}`}
                     alt="Selfie preview"

@@ -30,3 +30,7 @@ Thumbs.db
 .pnpm-store/
 playwright-report/
 test-results/
+
+# Local review artifacts and design screenshots
+review.md
+Screenshot_*.jpg

@@ -163,7 +163,7 @@ function LaptopPreview() {
                   ['PAY-20261025-9901', 'Dec Trip Fund Wallet', 'Savings', '-₦850,000'],
                   ['PAY-20261025-9901', 'Funkе Adebayo', 'Food & Drinks', '-₦150,000'],
                   ['PAY-20261025-9901', 'Emergency Buffer', 'Emergency', '-₦850,000'],
-                ].map(([ref, name, category, amount]) => (
+                ].map(([ref = '', name = '', category = '', amount = '']) => (
                   <div key={ref + name} className="flex items-center gap-2 rounded-md bg-slate-50/70 px-2 py-1.5">
                     <span className="h-3 w-3 rounded-full bg-sky-100" />
                     <span className="text-[6px] text-slate-500">{ref}</span>

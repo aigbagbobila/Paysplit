@@ -29,7 +29,6 @@ import {
   percentFromBps,
   walletAccent,
 } from '@/lib/format';
-import { cn } from '@/lib/utils';
 
 type Tab = 'wallets' | 'beneficiary';
 

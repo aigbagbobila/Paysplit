@@ -1,6 +1,6 @@
 import { UnauthorizedException, type ExecutionContext } from '@nestjs/common';
 import type { Reflector } from '@nestjs/core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthGuard } from './auth.guard';
 import type { AuthenticatedUser, TokenVerifier, UserResolver } from './auth.types';
 
@@ -79,5 +79,41 @@ describe('AuthGuard', () => {
       guard.canActivate(contextWith({ headers: { authorization: 'Bearer nope' } })),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(findOrProvision).not.toHaveBeenCalled();
+  });
+
+  describe('dev-token bridge in production', () => {
+    const previousEnv = process.env.NODE_ENV;
+
+    afterEach(() => {
+      process.env.NODE_ENV = previousEnv;
+    });
+
+    it('rejects dev tokens when NODE_ENV=production without calling the verifier', async () => {
+      process.env.NODE_ENV = 'production';
+      await expect(
+        guard.canActivate(contextWith({ headers: { authorization: 'Bearer dev_local_user_1' } })),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(verify).not.toHaveBeenCalled();
+      expect(findOrProvision).not.toHaveBeenCalled();
+    });
+
+    it('still accepts a regular token in production', async () => {
+      process.env.NODE_ENV = 'production';
+      verify.mockResolvedValue({ subject: 'clerk_1', sessionId: 'sess_1' });
+      findOrProvision.mockResolvedValue(user);
+      await expect(
+        guard.canActivate(contextWith({ headers: { authorization: 'Bearer clerk.jwt.token' } })),
+      ).resolves.toBe(true);
+      expect(verify).toHaveBeenCalledWith('clerk.jwt.token');
+    });
+
+    it('passes a dev token to the verifier outside production (verifier then rejects it)', async () => {
+      process.env.NODE_ENV = 'development';
+      verify.mockRejectedValue(new UnauthorizedException('Invalid or expired session'));
+      await expect(
+        guard.canActivate(contextWith({ headers: { authorization: 'Bearer dev_local_user_1' } })),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(verify).toHaveBeenCalledWith('dev_local_user_1');
+    });
   });
 });

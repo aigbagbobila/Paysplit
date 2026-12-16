@@ -12,6 +12,7 @@ import {
 import { ClerkProvider, useAuth } from '@clerk/nextjs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createApiClient, type ApiClient } from '@paysplit/api-client';
+import { DEV_AUTH_ENABLED } from '@/lib/dev-auth';
 import { ToastProvider } from './toast';
 
 export const DEV_TOKEN_KEY = 'paysplit_dev_token';
@@ -29,7 +30,7 @@ const AuthStateContext = createContext<AuthStateValue | null>(null);
 const ApiContext = createContext<ApiClient | null>(null);
 
 export function setDevToken(token: string | null): void {
-  if (typeof window === 'undefined') return;
+  if (!DEV_AUTH_ENABLED || typeof window === 'undefined') return;
   if (token) window.localStorage.setItem(DEV_TOKEN_KEY, token);
   else window.localStorage.removeItem(DEV_TOKEN_KEY);
   window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
@@ -73,10 +74,33 @@ function ClerkBridge({ children }: { children: ReactNode }) {
 }
 
 function LocalBridge({ children }: { children: ReactNode }) {
+  if (!DEV_AUTH_ENABLED) {
+    return <AuthDisabledBridge>{children}</AuthDisabledBridge>;
+  }
+  return <LocalTokenBridge>{children}</LocalTokenBridge>;
+}
+
+/** Used in production builds when Clerk is not configured: never exposes a token form. */
+function AuthDisabledBridge({ children }: { children: ReactNode }) {
+  const value = useMemo<AuthStateValue>(
+    () => ({
+      clerkEnabled: false,
+      isLoaded: true,
+      isSignedIn: false,
+      getToken: async () => null,
+      signOut: async () => undefined,
+    }),
+    [],
+  );
+  return <ApiBridge auth={value}>{children}</ApiBridge>;
+}
+
+function LocalTokenBridge({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    if (!DEV_AUTH_ENABLED) return;
     const read = () => {
       const stored = window.localStorage.getItem(DEV_TOKEN_KEY);
       setToken(stored || process.env.NEXT_PUBLIC_DEV_TOKEN || null);

@@ -31,7 +31,7 @@ export function formatNumberKobo(value: KoboInput): string {
 export function parseNairaToKobo(input: string): string | null {
   const cleaned = input.replace(/[₦,\s]/g, '');
   if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
-  const [whole, fraction = ''] = cleaned.split('.');
+  const [whole = '0', fraction = ''] = cleaned.split('.');
   const kobo = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
   return kobo.toString();
 }
@@ -101,7 +101,7 @@ export function percentFromBps(bps: number | null | undefined): string {
 export function bpsFromPercentInput(input: string): number | null {
   const cleaned = input.replace(/[%,\s]/g, '');
   if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
-  const [whole, fraction = ''] = cleaned.split('.');
+  const [whole = '0', fraction = ''] = cleaned.split('.');
   return Number(BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0')));
 }
 

@@ -7,6 +7,7 @@ import { SignIn, SignUp } from '@clerk/nextjs';
 import { ArrowLeft, KeyRound } from 'lucide-react';
 import { Logo } from './logo';
 import { setDevToken, useAuthState } from './providers';
+import { DEV_AUTH_ENABLED } from '@/lib/dev-auth';
 import { Button, Textarea } from './ui';
 
 export function AuthPage({ mode }: { mode: 'sign-in' | 'sign-up' }) {
@@ -22,6 +23,7 @@ export function AuthPage({ mode }: { mode: 'sign-in' | 'sign-up' }) {
       : 'Start routing your salary into savings and the people you support.';
 
   function continueWithToken() {
+    if (!DEV_AUTH_ENABLED) return;
     const value = token.trim();
     if (!value) {
       setError('Paste a Clerk session JWT to continue in local development.');
@@ -65,6 +67,14 @@ export function AuthPage({ mode }: { mode: 'sign-in' | 'sign-up' }) {
                   ) : (
                     <SignUp routing="path" path="/sign-up" signInUrl="/sign-in" forceRedirectUrl="/onboarding" />
                   )}
+                </div>
+              ) : !DEV_AUTH_ENABLED ? (
+                <div
+                  role="alert"
+                  className="mt-6 rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs leading-relaxed text-rose-900"
+                >
+                  Sign-in is not available because Clerk is not configured for this deployment. Contact the
+                  site operator.
                 </div>
               ) : (
                 <div className="mt-6 space-y-4">
