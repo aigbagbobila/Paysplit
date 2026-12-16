@@ -24,11 +24,19 @@ import { ApiError } from '@paysplit/api-client';
 import { useApi, useAuthState } from '@/components/providers';
 import { PageHeader } from '@/components/page-header';
 import { useToast } from '@/components/toast';
-import { Badge, Button, Card, ErrorState, Field, Input, LoadingState } from '@/components/ui';
+import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui';
 import { titleCase } from '@/lib/format';
 
-type Step = 'intro' | 'details' | 'biometrics' | 'result';
+type Step = 'intro' | 'location' | 'details' | 'biometrics' | 'result';
 type IdType = 'BVN' | 'NIN';
+
+const NIGERIAN_STATES = [
+  'Abia', 'Adamawa', 'Akwa Ibom', 'Anambra', 'Bauchi', 'Bayelsa', 'Benue', 'Borno',
+  'Cross River', 'Delta', 'Ebonyi', 'Edo', 'Ekiti', 'Enugu', 'FCT - Abuja', 'Gombe',
+  'Imo', 'Jigawa', 'Kaduna', 'Kano', 'Katsina', 'Kebbi', 'Kogi', 'Kwara', 'Lagos',
+  'Nasarawa', 'Niger', 'Ogun', 'Ondo', 'Osun', 'Oyo', 'Plateau', 'Rivers', 'Sokoto',
+  'Taraba', 'Yobe', 'Zamfara',
+];
 
 const ID_META: Record<IdType, { label: string; short: string; hint: string; placeholder: string }> = {
   BVN: {
@@ -51,6 +59,10 @@ export default function KycPage() {
   const { toast } = useToast();
   const { isSignedIn } = useAuthState();
   const [step, setStep] = useState<Step>('intro');
+  const [country, setCountry] = useState('NG');
+  const [stateOfResidence, setStateOfResidence] = useState('');
+  const [city, setCity] = useState('');
+  const [locationError, setLocationError] = useState('');
   const [idType, setIdType] = useState<IdType>('BVN');
   const [idNumber, setIdNumber] = useState('');
   const [idError, setIdError] = useState('');
@@ -93,6 +105,55 @@ export default function KycPage() {
       setStep('result');
     }
   }, [statusQuery.data]);
+
+  useEffect(() => {
+    const profile = profileQuery.data;
+    if (!profile) return;
+    if (profile.verificationCountry) {
+      setCountry(profile.verificationCountry.toUpperCase() === 'NG' ? 'NG' : profile.verificationCountry.toUpperCase());
+    }
+    if (profile.verificationLocation) {
+      const [cityPart = '', ...rest] = profile.verificationLocation.split(',');
+      const statePart = rest.join(',').trim();
+      if (NIGERIAN_STATES.includes(statePart)) {
+        setStateOfResidence(statePart);
+        setCity(cityPart.trim());
+      } else {
+        setCity(profile.verificationLocation.trim());
+      }
+    }
+  }, [profileQuery.data]);
+
+  const locationMutation = useMutation({
+    mutationFn: async () => {
+      if (country !== 'NG') {
+        setLocationError('Only Nigeria identity checks are supported right now.');
+        throw new Error('Unsupported country.');
+      }
+      if (!stateOfResidence) {
+        setLocationError('Choose your state of residence.');
+        throw new Error('Choose your state of residence.');
+      }
+      if (city.trim().length < 2) {
+        setLocationError('Enter your city or town.');
+        throw new Error('Enter your city or town.');
+      }
+      return api.updateProfile({
+        verificationCountry: 'NG',
+        verificationLocation: `${city.trim()}, ${stateOfResidence}`,
+      });
+    },
+    onSuccess: () => {
+      setLocationError('');
+      void queryClient.invalidateQueries({ queryKey: ['profile'] });
+      void queryClient.invalidateQueries({ queryKey: ['checklist'] });
+      toast({ title: 'Verification location saved', variant: 'success' });
+      setStep('details');
+    },
+    onError: (error) => {
+      setLocationError(error instanceof Error ? error.message : 'Could not save your location.');
+    },
+  });
 
   const submit = useMutation({
     mutationFn: () =>
@@ -335,10 +396,131 @@ export default function KycPage() {
               <p className="text-center text-[11px] text-slate-400 sm:text-left">
                 Identity checks are provided by Dojah in sandbox mode.
               </p>
-              <Button onClick={() => setStep('details')}>
+              <Button onClick={() => setStep('location')}>
                 Start Verification <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </Button>
             </div>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
+  if (step === 'location') {
+    const unsupported = options?.unsupported ?? [];
+    return (
+      <div className="mx-auto max-w-3xl">
+        <PageHeader
+          title="Identity Verification"
+          crumbs={[{ label: 'Dashboard', href: '/dashboard' }, { label: 'Onboarding', href: '/onboarding' }, { label: 'Verification' }]}
+        />
+        <Card className="p-6 sm:p-8">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-[#2F9BEF]">Step 1 of 3</p>
+              <h2 className="mt-1 text-xl font-semibold text-slate-900">Verification region</h2>
+              <p className="mt-1 text-sm text-slate-500">
+                Choose where your identity is registered. This helps match your ID record.
+              </p>
+            </div>
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-50 text-[#2F9BEF]">
+              <UserCheck className="h-5 w-5" />
+            </span>
+          </div>
+
+          <div className="mt-6 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Verification region">
+            <div
+              role="radio"
+              aria-checked="true"
+              tabIndex={0}
+              className="rounded-xl border border-[#2F9BEF] bg-sky-50/60 p-4 ring-2 ring-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2"
+            >
+              <p className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                Nigeria Identity <Badge tone="info">Supported</Badge>
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                Use a BVN or NIN with a liveness selfie checked by Dojah (sandbox).
+              </p>
+            </div>
+            <div
+              role="radio"
+              aria-checked="false"
+              aria-disabled="true"
+              className="rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+            >
+              <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-500">
+                International ID <Badge tone="neutral">Not supported yet</Badge>
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                {unsupported.length > 0
+                  ? `${unsupported.map((item) => item.label).join(' and ')} checks need a different provider flow. Use BVN or NIN for now.`
+                  : 'Passport and driver’s licence checks are not available yet. Use BVN or NIN for now.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-6 grid gap-4 sm:grid-cols-2">
+            <Field label="Country" htmlFor="kyc-country">
+              <Select
+                id="kyc-country"
+                value={country}
+                onChange={(event) => {
+                  setCountry(event.target.value);
+                  setLocationError('');
+                }}
+              >
+                <option value="NG">Nigeria</option>
+                {country !== 'NG' ? <option value={country}>{country}</option> : null}
+              </Select>
+            </Field>
+            <Field label="State of residence" htmlFor="kyc-state" error={locationError && !stateOfResidence ? locationError : undefined}>
+              <Select
+                id="kyc-state"
+                value={stateOfResidence}
+                onChange={(event) => {
+                  setStateOfResidence(event.target.value);
+                  setLocationError('');
+                }}
+              >
+                <option value="">Select a state</option>
+                {NIGERIAN_STATES.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="City or town" htmlFor="kyc-city" className="sm:col-span-2">
+              <Input
+                id="kyc-city"
+                value={city}
+                placeholder="e.g. Ikeja"
+                onChange={(event) => {
+                  setCity(event.target.value);
+                  setLocationError('');
+                }}
+              />
+            </Field>
+          </div>
+
+          {locationError ? (
+            <p role="alert" className="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+              {locationError}
+            </p>
+          ) : null}
+
+          <p className="mt-4 rounded-xl border border-sky-100 bg-sky-50/50 p-3.5 text-[11px] leading-relaxed text-sky-900">
+            Only your country and verification location are saved to your profile. This step is
+            required before you can start identity verification.
+          </p>
+
+          <div className="mt-7 flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
+            <Button variant="outline" disabled={locationMutation.isPending} onClick={() => setStep('intro')}>
+              <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back
+            </Button>
+            <Button loading={locationMutation.isPending} onClick={() => locationMutation.mutate()}>
+              Save and continue <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Button>
           </div>
         </Card>
       </div>
@@ -358,7 +540,7 @@ export default function KycPage() {
         <Card className="p-6 sm:p-8">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-medium text-[#2F9BEF]">Step 1 of 2</p>
+              <p className="text-xs font-medium text-[#2F9BEF]">Step 2 of 3</p>
               <h2 className="mt-1 text-xl font-semibold text-slate-900">Verify your identity</h2>
               <p className="mt-1 text-sm text-slate-500">Select an ID type and enter the number exactly as registered.</p>
             </div>
@@ -441,7 +623,7 @@ export default function KycPage() {
           </div>
 
           <div className="mt-7 flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-            <Button variant="outline" onClick={() => setStep('intro')}>
+            <Button variant="outline" onClick={() => setStep('location')}>
               <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back
             </Button>
             <Button
@@ -467,7 +649,7 @@ export default function KycPage() {
       <Card className="p-6 sm:p-8">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-medium text-[#2F9BEF]">Step 2 of 2</p>
+            <p className="text-xs font-medium text-[#2F9BEF]">Step 3 of 3</p>
             <h2 className="mt-1 text-xl font-semibold text-slate-900">Liveness selfie</h2>
             <p className="mt-1 text-sm text-slate-500">
               We compare a quick selfie with your {meta.short} record to confirm it&apos;s really you.

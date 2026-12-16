@@ -19,6 +19,7 @@ import {
 import { useApi, useAuthState } from '@/components/providers';
 import { useToast } from '@/components/toast';
 import { PageHeader } from '@/components/page-header';
+import { SalarySetupDialog, type SalarySetupStep } from '@/components/salary-setup-dialog';
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Modal, Skeleton } from '@/components/ui';
 import { formatDate, formatKobo, percentFromBps, statusLabel, titleCase } from '@/lib/format';
 
@@ -42,6 +43,13 @@ const ITEM_HREFS: Record<string, string> = {
   schedule_payday: '/split-rules#schedule',
 };
 
+const SETUP_STEPS: Array<{ item: string; step: SalarySetupStep; label: string; detail: string }> = [
+  { item: 'schedule_payday', step: 'income', label: 'Income', detail: 'Employer, salary and payday' },
+  { item: 'first_wallet', step: 'wallet', label: 'First wallet', detail: 'Where savings shares go' },
+  { item: 'first_beneficiary', step: 'recipient', label: 'First recipient', detail: 'Live account name check' },
+  { item: 'first_rule', step: 'rule', label: 'First rule', detail: 'How the salary is split' },
+];
+
 export default function OnboardingPage() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -51,6 +59,8 @@ export default function OnboardingPage() {
   const [idType, setIdType] = useState<'BVN' | 'NIN'>('BVN');
   const [idNumber, setIdNumber] = useState('');
   const [idError, setIdError] = useState('');
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupStep, setSetupStep] = useState<SalarySetupStep>('income');
 
   const checklistQuery = useQuery({
     queryKey: ['checklist'],
@@ -106,6 +116,17 @@ export default function OnboardingPage() {
   }
 
   const kycComplete = checklist.items.find((item) => item.key === 'kyc')?.complete;
+  const setupProgress = SETUP_STEPS.map((entry) => ({
+    ...entry,
+    complete: Boolean(checklist.items.find((item) => item.key === entry.item)?.complete),
+  }));
+  const nextSetupStep = setupProgress.find((entry) => !entry.complete)?.step ?? 'income';
+  const setupDone = setupProgress.filter((entry) => entry.complete).length;
+
+  function openSetup(step: SalarySetupStep = nextSetupStep): void {
+    setSetupStep(step);
+    setSetupOpen(true);
+  }
 
   return (
     <div>
@@ -184,6 +205,17 @@ export default function OnboardingPage() {
                       >
                         <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Create account
                       </Button>
+                    ) : SETUP_STEPS.some((entry) => entry.item === item.key) ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const entry = SETUP_STEPS.find((candidate) => candidate.item === item.key);
+                          if (entry) openSetup(entry.step);
+                        }}
+                      >
+                        Set up <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                      </Button>
                     ) : (
                       <Link
                         href={ITEM_HREFS[item.key] ?? '/dashboard'}
@@ -196,6 +228,47 @@ export default function OnboardingPage() {
                 );
               })}
             </ul>
+          </Card>
+
+          <Card className="p-5 sm:p-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">Salary setup</h2>
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                  Stage 2: salary, first wallet, first recipient and first rule. {setupDone} of{' '}
+                  {setupProgress.length} done.
+                </p>
+              </div>
+              <Button size="sm" onClick={() => openSetup()}>
+                {setupDone === 0 ? 'Start salary setup' : setupDone === setupProgress.length ? 'Review setup' : 'Continue setup'}
+                <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+            <ol className="mt-4 grid gap-2 sm:grid-cols-2">
+              {setupProgress.map((entry, index) => (
+                <li key={entry.step}>
+                  <button
+                    type="button"
+                    onClick={() => openSetup(entry.step)}
+                    className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2 ${
+                      entry.complete ? 'border-emerald-100 bg-emerald-50/50' : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    <span
+                      className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[11px] font-semibold ${
+                        entry.complete ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {entry.complete ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : index + 1}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-xs font-semibold text-slate-800">{entry.label}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-slate-500">{entry.detail}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
           </Card>
 
           <Card className="p-5 sm:p-6">
@@ -322,6 +395,8 @@ export default function OnboardingPage() {
           </Card>
         </div>
       </div>
+
+      <SalarySetupDialog open={setupOpen} onClose={() => setSetupOpen(false)} initialStep={setupStep} />
 
       <Modal
         open={collectionOpen}
