@@ -47,14 +47,36 @@ Observed output (9/9 passed):
 The `verify:db` script applies every migration under `apps/api/prisma/migrations`, runs the
 real `apps/api/prisma/seed.ts` (twice), and executes raw SQL to exercise the triggers.
 
+### 1.1 Neon (executed 2026-12-16)
+
+Neon project `shy-salad-46006533` (org `org-restless-dawn-05480476`, `aws eu-central-1`,
+`neondb`, role `neondb_owner`) with `DATABASE_URL` on the `-pooler` host
+(`pgbouncer=true&connect_timeout=15&pool_timeout=15`) and `DIRECT_DATABASE_URL` on the direct
+host (`connect_timeout=15`).
+
+| Check | Result |
+| --- | --- |
+| `prisma migrate deploy` (all 6 migrations via directUrl) | PASS |
+| `pnpm db:seed` twice against Neon | PASS (₦600,000.00, 1 pay-in, 1 journal, idempotent) |
+| `VERIFY_DATABASE_URL=<direct> pnpm verify:db` | 9/9 PASS |
+| Two-connection race test (`concurrency.remote.test.ts`) over the **pooled** URL | PASS in 44.3s; one run, one payout; `REMOTE_TEST_TIMEOUT_MS=180000` needed for remote latency (default 30s) |
+| Job queue `claim` (`FOR UPDATE SKIP LOCKED`) from two pooled clients | PASS (2 unique claims, no duplicate) |
+| `pg_advisory_xact_lock` across two pooled clients | PASS (blocked while held, acquired after commit) |
+| Neon compute wake / boot connect retry (`connectWithRetry`, 3 unit tests) | PASS |
+
+Notes: the race test truncates app tables, so Neon was re-seeded after it ran.
+`pg_advisory_xact_lock` is transaction-scoped and `SKIP LOCKED` runs in one statement, so
+both remain safe behind PgBouncer transaction mode; none needs the direct URL.
+
 ## 2. Automated tests (executed)
 
 ```bash
 pnpm --filter @paysplit/api test
 ```
 
-Observed: **29 test files passed, 160 tests passed** (plus one remote-only race file skipped
-locally unless `REMOTE_TEST_DATABASE_URL` is set; CI runs it against a Postgres service).
+Observed (2026-12-16): **30 test files passed, 166 tests passed** (plus one remote-only race
+file skipped locally unless `REMOTE_TEST_DATABASE_URL` is set; CI runs it against a Postgres
+service, and it passed against Neon's pooled URL).
 
 Executed coverage highlights:
 

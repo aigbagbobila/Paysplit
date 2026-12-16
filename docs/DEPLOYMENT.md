@@ -10,7 +10,8 @@ Test mode only: the API refuses live HePaid keys and refuses sandbox simulation 
 2. Copy **both** connection strings:
    - pooled → `DATABASE_URL`
    - direct → `DIRECT_DATABASE_URL`
-3. Keep `sslmode=require`.
+3. Keep `sslmode=require`. Add `pgbouncer=true` to the pooled URL and
+   `connect_timeout=15&pool_timeout=15` to both URLs so Neon's scale-to-zero wake-up is covered.
 4. Apply migrations once from a trusted machine or let the Render start command do it:
 
 ```bash
@@ -28,6 +29,25 @@ VERIFY_DATABASE_URL='postgresql://…direct…' pnpm verify:db
 
 This is intentionally guarded: `DATABASE_URL` is only used for remote verification when
 `ALLOW_REMOTE_VERIFY=true` is also set, or when `VERIFY_DATABASE_URL` is supplied explicitly.
+
+### Neon scale-to-zero and the pooled connection
+
+- Neon suspends an idle compute. The API retries the first connection with backoff
+  (`PrismaService`/`connectWithRetry`, 5 attempts, 500ms doubling). The worker tick catches
+  errors and retries on the next interval; `connect_timeout=15` stops a query hanging while
+  the compute wakes.
+- `pg_advisory_xact_lock` (split runs) is transaction-scoped and `FOR UPDATE SKIP LOCKED`
+  (job queue claim) is a single statement, so both stay on one server connection for their
+  lifetime and are safe behind PgBouncer transaction mode. No path needs `DIRECT_DATABASE_URL`;
+  that URL is only for migrations (`directUrl`).
+- The multi-connection race test truncates app tables. Point it at a disposable database or
+  re-seed after running it:
+
+```bash
+REMOTE_TEST_DATABASE_URL='<pooled-url>' REMOTE_TEST_TIMEOUT_MS=180000 \
+  pnpm --filter @paysplit/api test -- src/integration/concurrency.remote.test.ts
+pnpm db:seed
+```
 
 ## 2. API (Render)
 
@@ -132,4 +152,5 @@ Then sign in through Clerk and exercise the demo flow in
 - Roll back code with Render's previous deploy; do not roll back migrations.
 - Logs go to Render. The API never logs request bodies, tokens, BVN/NIN, or full account numbers.
 - Neon free tier suspends idle databases; the first query after wake can exceed a webhook's
-  10-second budget. Keep the API warm or upgrade the database for demos.
+  10-second budget. Keep the API warm (and wake the database from the external pinger) or
+  upgrade the database for demos.

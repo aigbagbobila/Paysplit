@@ -367,15 +367,15 @@ stale.
 
 ## Known limitations
 
-- **Live provider/SMTP proof is blocked in this environment.** No HePaid/Dojah/SMTP/Clerk/Neon
-  credentials, no public tunnel and no hosted Postgres account were available. HePaid/Dojah
+- **Live provider/SMTP proof is blocked in this environment.** No HePaid/Dojah/SMTP/Clerk
+  credentials, no public tunnel and no hosted deployment were available. HePaid/Dojah
   endpoints were checked against current docs and `pnpm proof:providers` is ready, but no live
   sandbox credit, signed webhook delivery, transfer or real email has been executed here. See
   [`docs/PROOF.md`](docs/PROOF.md) for the exact checklist and how to capture sanitized evidence.
-- **Local database verification uses embedded PGlite**, not Neon. It is real Postgres SQL
-  (migrations, triggers, constraints, seed idempotency all pass), but single-connection locally.
-  A two-connection race test is wired for CI's Postgres service via `REMOTE_TEST_DATABASE_URL`;
-  hosted Neon execution remains unverified until credentials are supplied.
+- **Neon is verified (2026-12-16).** Migrations, double seed, `pnpm verify:db` (9/9), the
+  pooled-connection worker/job-queue checks and the two-connection race test passed against
+  project `shy-salad-46006533`; see [`docs/PROOF.md`](docs/PROOF.md) §1.1. Local unit and
+  integration tests still use embedded PGlite.
 - **No hosted deployment has been executed.** `render.yaml` and `docs/DEPLOYMENT.md` are updated
   for the worker env vars but no Render/Neon deployment, webhook tunnel or external cron has run.
 - **Stage C web app is not built.** The Figma file is not public and no MCP/screenshots were

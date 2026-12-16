@@ -12,6 +12,8 @@ import type { TestFixture } from '../testing/fixtures';
  */
 const remoteUrl = process.env.REMOTE_TEST_DATABASE_URL;
 const describeRemote = remoteUrl ? describe : describe.skip;
+/** Remote databases such as Neon add network latency per query; raise this if needed. */
+const remoteTimeoutMs = Number(process.env.REMOTE_TEST_TIMEOUT_MS ?? 30_000);
 
 describeRemote('DB integration — two connections race the same pay-in cycle', () => {
   let prismaA!: PrismaClient;
@@ -33,7 +35,7 @@ describeRemote('DB integration — two connections race the same pay-in cycle', 
     await prismaA.$executeRawUnsafe(`DELETE FROM ledger_accounts WHERE owner_type = 'USER'`);
     fA = buildFixture({ prisma: prismaA } as unknown as TestDatabase);
     fB = buildFixture({ prisma: prismaB } as unknown as TestDatabase);
-  }, 30_000);
+  }, remoteTimeoutMs);
 
   afterAll(async () => {
     await prismaA?.$disconnect().catch(() => undefined);
@@ -75,5 +77,5 @@ describeRemote('DB integration — two connections race the same pay-in cycle', 
     expect(await prismaA.transfer.count({ where: { userId: user.id } })).toBe(1);
     expect(await collectionBalance(fA, user.id)).toBe(45_000_000n);
     expect(await fA.ledger.getBalance(user.walletLedgerCode)).toBe(5_000_000n);
-  }, 30_000);
+  }, remoteTimeoutMs);
 });
