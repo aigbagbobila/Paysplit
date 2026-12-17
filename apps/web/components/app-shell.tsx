@@ -124,8 +124,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className={cn(
                   'relative py-5 text-sm font-medium transition-colors',
                   isActive(pathname, item.href)
-                    ? 'text-slate-900 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#2F9BEF]'
-                    : 'text-slate-500 hover:text-slate-900',
+                    ? 'text-slate-900 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#1C77BE]'
+                    : 'text-slate-600 hover:text-slate-900',
                 )}
               >
                 {item.label}
@@ -169,7 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <span className="hidden max-w-[90px] truncate font-medium text-slate-700 sm:block">
                   {name.split(' ')[0]}
                 </span>
-                <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
+                <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-slate-600" />
               </button>
               {avatarOpen ? (
                 <>
@@ -185,28 +185,28 @@ export function AppShell({ children }: { children: ReactNode }) {
                   >
                     <div className="border-b border-slate-100 px-3 py-2.5">
                       <p className="truncate text-sm font-semibold text-slate-900">{name}</p>
-                      <p className="truncate text-xs text-slate-500">{email}</p>
+                      <p className="truncate text-xs text-slate-600">{email}</p>
                     </div>
                     <Link
                       role="menuitem"
                       href="/settings"
                       className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                     >
-                      <Settings className="h-4 w-4 text-slate-400" /> Settings
+                      <Settings className="h-4 w-4 text-slate-600" /> Settings
                     </Link>
                     <Link
                       role="menuitem"
                       href="/onboarding"
                       className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                     >
-                      <ShieldCheck className="h-4 w-4 text-slate-400" /> Identity & onboarding
+                      <ShieldCheck className="h-4 w-4 text-slate-600" /> Identity & onboarding
                     </Link>
                     <Link
                       role="menuitem"
-                      href="/receipts"
+                      href="/transactions"
                       className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                     >
-                      <ArrowLeftRight className="h-4 w-4 text-slate-400" /> Receipts & statements
+                      <ArrowLeftRight className="h-4 w-4 text-slate-600" /> Receipts & statements
                     </Link>
                     <button
                       role="menuitem"
@@ -252,7 +252,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link href="/settings" className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">
                 Settings
               </Link>
-              <Link href="/receipts" className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">
+              <Link href="/transactions" className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">
                 Receipts & statements
               </Link>
             </div>
@@ -272,7 +272,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         size="sm"
       >
         <div className="relative">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-slate-400" />
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-slate-600" />
           <input
             autoFocus
             value={searchText}
@@ -290,7 +290,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
         <div className="mt-3 max-h-72 space-y-1 overflow-y-auto">
           {filteredCommands.length === 0 ? (
-            <p className="px-2 py-6 text-center text-sm text-slate-500">No matching pages.</p>
+            <p className="px-2 py-6 text-center text-sm text-slate-600">No matching pages.</p>
           ) : (
             filteredCommands.map((command) => (
               <button
@@ -303,7 +303,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 }}
                 className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50"
               >
-                <command.icon aria-hidden="true" className="h-4 w-4 text-slate-400" />
+                <command.icon aria-hidden="true" className="h-4 w-4 text-slate-600" />
                 {command.label}
               </button>
             ))
@@ -333,7 +333,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Button>
         </div>
         {!clerkEnabled ? (
-          <p className="mt-4 text-center text-[11px] text-slate-400">
+          <p className="mt-4 text-center text-[11px] text-slate-600">
             Local token mode: signing out clears the token stored in this browser.
           </p>
         ) : null}
