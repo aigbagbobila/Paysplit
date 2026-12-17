@@ -59,7 +59,7 @@ export class SandboxController {
   @ApiOperation({
     summary: 'Simulate a salary credit (demo-only, no provider funds move)',
     description:
-      'DEMO ONLY. Development/demo action, blocked in production. Runs the same pay-in, ' +
+      'DEMO ONLY. Demo action, enabled only when ENABLE_SANDBOX_SIMULATION=true. Runs the same pay-in, ' +
       'ledger and queued split path as a HePaid webhook using a synthetic provider ' +
       'transaction id, and clearly reports providerFundsMoved=false. Real sandbox credits ' +
       'come from paying the collection account at Monnify’s bank simulator; HePaid has no ' +

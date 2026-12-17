@@ -80,12 +80,12 @@ Fixed values from `render.yaml`: `NODE_ENV=production`, `LOG_LEVEL=info`, `API_P
 `CLERK_API_URL=https://api.clerk.com`, `HEPAID_BASE_URL` (dev host),
 `HEPAID_FEE_ESTIMATE_KOBO=5000`, `HEPAID_RATE_LIMIT_PER_MIN=240`, `HEPAID_MAX_CONCURRENCY=4`,
 `DOJAH_BASE_URL=https://sandbox.dojah.io`, `DOJAH_MATCH_THRESHOLD=80`, `SMTP_PORT=587`,
-`ENABLE_SANDBOX_SIMULATION=false`, `ENABLE_WORKERS=true`, `WORKER_INTERVAL_MS=3000`,
+`ENABLE_SANDBOX_SIMULATION=true` (demo only), `ENABLE_WORKERS=true`, `WORKER_INTERVAL_MS=3000`,
 `WEBHOOK_EVENT_RETENTION_DAYS=30`, `JOB_RETENTION_DAYS=7`.
 
-`ENABLE_SANDBOX_SIMULATION` must remain `false` in production; boot fails otherwise. Set it to
-`true` only deliberately for a demo (the UI shows "Simulate salary (demo)") and set it back to
-`false` afterwards. `HEPAID_BASE_URL` stays on the HePaid development host in test mode.
+`ENABLE_SANDBOX_SIMULATION=true` is set in `render.yaml` for the demo so the **Simulate salary
+(demo)** button works without a real credit. It is safe to leave on for the submission demo;
+set it to `false` after the demo to hide the simulator. `HEPAID_BASE_URL` stays on the HePaid development host in test mode.
 `hp_test_` keys remain enforced in production; the development host is allowed because HePaid has
 no separate sandbox host. Rotate any test key or SMTP password that has been exposed in chat/brief
 before use.

@@ -72,14 +72,21 @@ describe('loadEnv', () => {
     }
   });
 
-  it('refuses the simulator in production and requires a direct DB URL', () => {
+  it('allows the simulator flag in production and requires a direct DB URL', () => {
     try {
       loadEnv({ ...baseEnv, NODE_ENV: 'production', ENABLE_SANDBOX_SIMULATION: 'true' });
       expect.unreachable('should have thrown');
     } catch (error) {
       const paths = (error as EnvValidationError).issues.map((i) => i.path);
-      expect(paths).toContain('ENABLE_SANDBOX_SIMULATION');
+      expect(paths).not.toContain('ENABLE_SANDBOX_SIMULATION');
       expect(paths).toContain('DIRECT_DATABASE_URL');
     }
+    const env = loadEnv({
+      ...baseEnv,
+      NODE_ENV: 'production',
+      ENABLE_SANDBOX_SIMULATION: 'true',
+      DIRECT_DATABASE_URL: baseEnv.DATABASE_URL,
+    });
+    expect(env.ENABLE_SANDBOX_SIMULATION).toBe(true);
   });
 });

@@ -73,13 +73,6 @@ export const envSchema = z
     JOB_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(7),
   })
   .superRefine((env, ctx) => {
-    if (env.NODE_ENV === 'production' && env.ENABLE_SANDBOX_SIMULATION) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['ENABLE_SANDBOX_SIMULATION'],
-        message: 'must be false in production',
-      });
-    }
     if (env.NODE_ENV === 'production' && !env.DIRECT_DATABASE_URL) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
