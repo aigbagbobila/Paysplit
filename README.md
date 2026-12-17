@@ -3,13 +3,38 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: API and Next.js web app are built; Neon is verified; Playwright flows and axe
-accessibility checks pass against a mocked API.** The Render Blueprint (two web services, no
-cron; the GitHub Actions tick workflow calls `/internal/tick`) is ready but not yet deployed.
-Live provider proof (HePaid, Dojah, SMTP) is still outstanding. Test mode only — no real money
-moves. What has actually been executed versus blocked is recorded in
-[`docs/PROOF.md`](docs/PROOF.md). The design and provider contract are in
-[`docs/DESIGN.md`](docs/DESIGN.md).
+**Status: API and Next.js web app are built; Neon is verified and seeded; Playwright flows and
+axe accessibility checks pass against a mocked API.** The Render Blueprint (two free web
+services in Frankfurt, no cron; the GitHub Actions tick workflow calls `/internal/tick`) is
+ready to apply. **Live deployment and provider proof are still blocked** — see
+[Live URLs and demo access](#live-urls-and-demo-access). Test mode only — no real money moves.
+What has actually been executed versus blocked is recorded in [`docs/PROOF.md`](docs/PROOF.md).
+The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
+
+## Live URLs and demo access
+
+**Live URLs: not available yet.** No Render deploy has run from this repo. The Render
+dashboard step needs your Render login and the real provider secrets (`CLERK_*`, `HEPAID_*`,
+`DOJAH_*`, `SMTP_*`, `INTERNAL_TICK_SECRET`). The local `.env` still holds placeholders for
+these values; only the Neon URLs are real. The default hostnames
+`paysplit-api.onrender.com` and `paysplit-web.onrender.com` currently answer with older
+services (the web page dates from 2026-12-11, and the API returns 404 on `/health`). Check or
+remove those services in Render before applying the Blueprint, or the new services will get
+different `*.onrender.com` names.
+
+Once deployed (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)):
+
+1. Open the web URL (`https://<web-host>/`).
+2. Click **Get started** and sign up with a real Clerk test email. The seeded user
+   `demo@paysplit.test` has Clerk id `demo_clerk_user` and cannot sign in through Clerk; it is
+   for backend/curl checks only. Demo data: name `Ada Obi`, KYC verified, 4 rules, ₦600,000
+   seeded credit.
+3. The **Simulate salary (demo)** button is enabled because `render.yaml` sets
+   `ENABLE_SANDBOX_SIMULATION=true` for the submission demo. It moves no real funds.
+
+`paysplit-api` and `paysplit-web` both use the Render free plan in Frankfurt. Free instances
+sleep after 15 idle minutes and wake in about 1 minute. The tick workflow or an UptimeRobot
+monitor on `/health` every 5 minutes keeps them warm during the demo.
 
 ## Stack
 
@@ -103,7 +128,8 @@ expense, credit the user's collection liability with gross). Invalid payloads ar
 `FAILED` and acknowledged, so the provider stops retrying; transient database failures return
 503 and are retried. Replays return 2xx with `queued: false`.
 
-The sandbox simulator is clearly labelled demo-only, blocked in production, returns
+The sandbox simulator is clearly labelled demo-only, is disabled unless
+`ENABLE_SANDBOX_SIMULATION=true` (set to `true` in `render.yaml` for the demo), returns
 `demoOnly: true` and `providerFundsMoved: false`, and runs the same ingest + notification +
 queued split path with a synthetic transaction id. It is not a provider pay-in: for a real
 sandbox credit, send the collection account's Wema number money from Monnify's Bank Simulator.
@@ -322,6 +348,7 @@ from `nextRunAt`.
 
 `NODE_ENV`, `LOG_LEVEL`, `API_PORT`, `API_PUBLIC_URL`, `WEB_ORIGIN`, `DATABASE_URL`,
 `DIRECT_DATABASE_URL`, `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_JWKS_URL`,
+`CLERK_ISSUER`, `CLERK_API_URL`, `CLERK_AUTHORIZED_PARTIES`,
 `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `HEPAID_BASE_URL`, `HEPAID_SECRET_KEY`,
 `HEPAID_WEBHOOK_SECRET`, `HEPAID_FEE_ESTIMATE_KOBO`, `HEPAID_RATE_LIMIT_PER_MIN`,
 `HEPAID_MAX_CONCURRENCY`, `DOJAH_BASE_URL`, `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `SMTP_HOST`,
@@ -412,9 +439,10 @@ stale, and runs the Playwright/axe suite.
   pooled-connection worker/job-queue checks and the two-connection race test passed against
   project `shy-salad-46006533`; see [`docs/PROOF.md`](docs/PROOF.md) §1.1. Local unit and
   integration tests still use embedded PGlite.
-- **No hosted deployment has been executed.** `render.yaml` and `docs/DEPLOYMENT.md` are ready
-  for a Render Blueprint deploy, but no Render service, webhook registration or live tick has
-  run yet.
+- **No hosted deployment has been executed from this repo.** `render.yaml` and
+  `docs/DEPLOYMENT.md` are ready for a Render Blueprint deploy, but the dashboard apply needs
+  your Render login and the real secrets. No webhook registration or live tick has run yet.
+  The two default `*.onrender.com` hostnames currently belong to older services.
 - **Playwright flows use the mocked API.** The e2e suite covers the web UI and axe checks
   against `apps/web/e2e/mock-api.ts`, not the live API. A real-API browser pass is pending the
   Render deployment.

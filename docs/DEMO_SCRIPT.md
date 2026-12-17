@@ -3,6 +3,10 @@
 Test mode only. No real money moves. This script follows the web UI from sign-up to a failed
 payout retry and ends by showing that the ledger adds up.
 
+**Live URL status:** not deployed yet from this repo. The Render Blueprint is ready, but the
+dashboard apply and the real provider secrets are still needed (see `docs/PROOF.md`). After
+deploy, replace `https://<web-host>` below with the live `paysplit-web` URL.
+
 ## Before you start
 
 - Open the deployed web URL (Render `paysplit-web`) or `http://localhost:3000`.
