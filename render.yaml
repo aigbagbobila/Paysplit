@@ -85,7 +85,7 @@ services:
       - key: INTERNAL_TICK_SECRET
         sync: false
       - key: ENABLE_SANDBOX_SIMULATION
-        value: "false"
+        value: "true"
       - key: ENABLE_WORKERS
         value: "true"
       - key: WORKER_INTERVAL_MS
