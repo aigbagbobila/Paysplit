@@ -6,6 +6,13 @@ proven is marked **UNPROVEN** and named with what is still needed.
 Status key: **Proven locally** = test or command executed in this repo; **Proven (Neon)** = run
 against the hosted Neon database; **UNPROVEN** = not executed yet.
 
+**Deployment status (2026-12-17):** `main` is pushed to GitHub and Neon is migrated and seeded
+(₦600,000.00). **Live deployment is still UNPROVEN**: the Render dashboard apply needs your
+Render login and real provider secrets. The local `.env` has placeholders for Clerk, HePaid,
+Dojah, SMTP and `INTERNAL_TICK_SECRET`; only the Neon URLs are real. Old services currently
+answer on `paysplit-web.onrender.com` and `paysplit-api.onrender.com`. Live provider/SMTP
+proof is blocked until real credentials exist.
+
 ## Core product
 
 | Requirement                                                | Where satisfied                                                                                                                                        | Evidence / status                                                                                                                                                                                  |
@@ -30,7 +37,7 @@ against the hosted Neon database; **UNPROVEN** = not executed yet.
 | Pay schedule                                               | `apps/api/src/splits/schedule.ts`; UI on split rules page                                                                                              | `schedule.test.ts` and scheduler tests pass                                                                                                                                                        |
 | PII masked, secrets never logged                           | Masking in beneficiaries/collection/transactions; KYC stores only status, reference, ID type and last 4; logger avoids bodies/tokens                   | Proven by tests and code review; no secret strings in repo (Stage 1 scan)                                                                                                                          |
 | No debit of external bank accounts                         | PaySplit only receives credits into its virtual account and sends outbound payouts via HePaid; no direct debit code exists                             | Code review; no direct-debit endpoint in OpenAPI (`packages/api-client/openapi.json`)                                                                                                              |
-| Test mode only, integer kobo                               | `apps/api/src/config/env.ts` rejects live keys and production sandbox simulation; all money is bigint kobo                                             | Proven locally (`env.test.ts`, `money.test.ts`, `allocation.test.ts`)                                                                                                                              |
+| Test mode only, integer kobo                               | `apps/api/src/config/env.ts` rejects live keys; the demo simulator is off unless `ENABLE_SANDBOX_SIMULATION=true` (set `true` in `render.yaml` for the demo); all money is bigint kobo | Proven locally (`env.test.ts`, `money.test.ts`, `allocation.test.ts`)                                                                                                                              |
 
 ## Quality requirements
 
@@ -38,7 +45,7 @@ against the hosted Neon database; **UNPROVEN** = not executed yet.
 | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Automated tests for money and failure paths                                             | `packages/shared/src/*.test.ts`, `apps/api/src/**/*.test.ts`, `apps/web/lib/*.test.ts`                | API: 30 files / 166 tests passed (1 remote-only skipped locally); shared: 3 files / 31 tests; web: 2 files / 19 tests |
 | Typecheck, lint, build                                                                  | Root scripts `pnpm typecheck`, `pnpm lint`, `pnpm build`; `.github/workflows/ci.yml`                  | CI configuration present; Stage 4 runs them on the final tree                                                         |
-| CI on main                                                                              | `.github/workflows/ci.yml` (Postgres service, migrations, OpenAPI staleness, tests, Playwright + axe) | Stage 1 did not re-check GitHub Actions status; CI green on main **UNPROVEN** (Stage 4.3)                             |
+| CI on main                                                                              | `.github/workflows/ci.yml` (Postgres service, migrations, OpenAPI staleness, tests, Playwright + axe) | **Proven**: run 50076299149 on `61d44a6` passed all steps (2026-12-17)                                               |
 | Playwright end-to-end flows                                                             | `apps/web/e2e/flows.spec.ts`                                                                          | Passed locally against mocked API (commit `2997ac4`); real-API pass **UNPROVEN**                                      |
 | Accessibility (WCAG)                                                                    | `apps/web/e2e/a11y.spec.ts` (axe), contrast fixes in `9c99615`                                        | Passed locally against mocked API; live UI review **UNPROVEN**                                                        |
 | Cross-user authorization                                                                | Integration tests in `apps/api/src/integration/authorization.integration.test.ts`                     | Proven locally                                                                                                        |

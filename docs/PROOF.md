@@ -80,7 +80,10 @@ Observed (2026-12-17):
 
 - API: **30 test files passed, 166 tests passed** (plus one remote-only race file skipped
   locally unless `REMOTE_TEST_DATABASE_URL` is set; CI runs it against a Postgres service, and
-  it passed against Neon's pooled URL).
+  it passed against Neon's pooled URL). The final local pre-flight run in this session saw
+  27 files / 142 tests pass, then `stage-b.integration.test.ts` failed during the parallel run
+  with `RangeError: Array buffer allocation failed` (PGlite memory); that file **passed 5/5
+  when run alone**. CI on commit `61d44a6` also passed `pnpm test` against Postgres 16.
 - Shared: **3 test files passed, 31 tests passed**.
 - Web unit: **2 test files passed, 19 tests passed**.
 - Playwright e2e and axe checks (`pnpm --filter @paysplit/web test:e2e`, commit `2997ac4`):
@@ -169,10 +172,20 @@ output fails the build. The package is consumed by the Next.js web app in `apps/
 As of 2026-12-17 the local `.env` has real Neon connection URLs, but `HEPAID_SECRET_KEY`,
 `HEPAID_WEBHOOK_SECRET`, `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `SMTP_*`, Clerk and
 `INTERNAL_TICK_SECRET` still hold the `.env.example` placeholder values. There is no public
-tunnel or hosted service yet. Therefore **no live provider call, signed provider webhook
-delivery or real email has been executed here.** Do not treat the local HMAC test as a live
-delivery proof. **Any HePaid key or SMTP password previously exposed in chat/brief must be
+tunnel or hosted service from this repo yet. Therefore **no live provider call, signed provider
+webhook delivery or real email has been executed here.** Do not treat the local HMAC test as a
+live delivery proof. **Any HePaid key or SMTP password previously exposed in chat/brief must be
 rotated before testing; never commit or paste replacement secrets.**
+
+Executed `pnpm proof:providers` on 2026-12-17 (no secrets printed):
+
+```text
+BLOCKED HePaid: banks, virtual account, balance, transfers — HEPAID_BASE_URL / HEPAID_SECRET_KEY not configured
+BLOCKED Dojah liveness + NIN/BVN — DOJAH_APP_ID / DOJAH_SECRET_KEY not configured
+BLOCKED SMTP real email — SMTP_HOST / SMTP_USER / SMTP_PASS / SMTP_FROM not configured
+
+3 checks: 0 passed, 0 failed, 3 blocked, 0 skipped.
+```
 
 A ready-to-run sanitized proof script is included:
 
@@ -222,7 +235,8 @@ Expected live checklist once credentials are supplied (script + manual steps):
 | ------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Provision free hosted Postgres (Neon) + run migrations there  | PASS (2026-12-16) | Verified in §1.1; migrations, seed twice, `verify:db` 9/9, pooled race test and locks all passed on Neon                                                                                |
 | Next.js web app built and unit/e2e tested                     | PASS            | All pages exist; web unit tests and Playwright/axe against the mocked API pass (`2997ac4`)                                                                                                |
-| Render Blueprint deployment (API + web)                       | BLOCKED         | Blueprint and tick workflow are ready; needs Render dashboard apply and secrets (Stage 2)                                                                                               |
+| Render Blueprint deployment (API + web)                       | BLOCKED         | `main` pushed (Blueprint + CI fix); needs Render dashboard apply and real secrets. No Render credential is available here. The default `paysplit-api` / `paysplit-web` hostnames currently belong to older services (web page dated 2026-12-11; API has no `/health`) |
+| CI green on `main`                                            | PASS            | GitHub Actions run 50076299149 on commit `61d44a6` passed all steps (typecheck, lint, db validate, migrations, OpenAPI freshness, API + shared + web tests with Postgres 16, Playwright + axe) |
 | Live HePaid sandbox calls (banks/VA/resolve/transfer/balance) | BLOCKED         | `.env` has placeholder `HEPAID_SECRET_KEY` / `HEPAID_WEBHOOK_SECRET`; real test credentials needed                                                                                        |
 | Real signed HePaid webhook delivery to deployed API           | BLOCKED         | Needs deployed API URL + real webhook secret + Monnify Bank Simulator credit                                                                                                             |
 | Live Dojah NIN/BVN/liveness                                   | BLOCKED         | `.env` has placeholder `DOJAH_APP_ID` / `DOJAH_SECRET_KEY`; credentials and a sandbox selfie needed                                                                                      |
@@ -252,3 +266,31 @@ sanitized outputs.
   readable personal data. No history rewrite is needed.
 - Reminder: the HePaid key, SMTP password and Neon password that were exposed earlier in chat
   must still be rotated before real provider proof.
+
+## 7. Final deliverable pass (executed 2026-12-17)
+
+- **Pre-flight:** install, shared build, Prisma generate, typecheck, lint, API build and web
+  build passed. Shared tests 31/31, web tests 19/19. API tests: 142 passed locally, with
+  `stage-b.integration.test.ts` passing 5/5 alone after a PGlite memory error in the parallel
+  run. CI then passed the full suite on Postgres 16 (run 50076299149, commit `61d44a6`).
+- **Neon:** `prisma migrate deploy` found 6 migrations, none pending. `pnpm db:seed` re-ran
+  idempotently (₦600,000.00, demo user + collection account + wallets + 4 rules).
+- **Demo simulator:** `render.yaml` now sets `ENABLE_SANDBOX_SIMULATION=true` and the API env
+  schema allows it in production for this demo (commit `fa83c87`). The key check
+  `HEPAID_SECRET_KEY` must still start with `hp_test_`; live keys are rejected.
+- **CI fixes:** `db:validate` now receives `DATABASE_URL`/`DIRECT_DATABASE_URL` (commit
+  `639c0a8`), and `packages/api-client/openapi.json` was regenerated for the updated
+  controller description (commit `61d44a6`).
+- **Live providers:** `pnpm proof:providers` returned 3 blocked, 0 passed, 0 failed (see §4).
+  No live HePaid, Dojah or SMTP call was made because `.env` has placeholders for those
+  variables. No wildcard/failure trigger in HePaid or Dojah sandbox was exercised.
+- **Secret scan (masked):** working tree scan (excluding `.env`, `node_modules`, `.git`,
+  `.next`, `dist`, lockfile, images) for `hp_test_sk_`, `whsec_`, `emailapikey`, `npg_`,
+  `sk_test_`, `sk_live_` found only `.env.example` placeholders and test/CI fixtures
+  (`hp_test_sk_abc***`, `whsec_abc***`, `sk_test_abc***`, `sk_test_ci`). No real secrets in the
+  tree or in the pushed commits.
+- **Deploy:** still blocked on the Render dashboard (no Render credential here). The old
+  services on `paysplit-web.onrender.com` (page last modified 2026-12-11) and
+  `paysplit-api.onrender.com` (404 on `/health`, CORS origin `paysplit-hazel.vercel.app`) are
+  not this build. Live URLs, Clerk sign-up, HePaid webhook registration, payout, Dojah KYC and
+  SMTP delivery remain unproven.

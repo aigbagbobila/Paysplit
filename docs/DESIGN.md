@@ -52,7 +52,8 @@ Where the implemented backend intentionally differs from or clarifies the origin
   /pay-ins/:id/receipt.pdf`, `GET /transfers/:id/receipt.pdf` and
   `GET /statements/transactions.pdf` alongside JSON/CSV.
 - **Demo action (B7)**: `POST /sandbox/pay-ins/simulate` is clearly labelled demo-only,
-  blocked in production, returns `demoOnly: true, providerFundsMoved: false`, and runs the
+  disabled unless `ENABLE_SANDBOX_SIMULATION=true` (set to `true` in `render.yaml` for the
+demo), returns `demoOnly: true, providerFundsMoved: false`, and runs the
   same ingest + notification + queued split path. Real sandbox credits still require
   Monnify's Bank Simulator paying the Wema (`035`) account.
 - **Rate limiting and idempotency (B8)**: global throttling uses
