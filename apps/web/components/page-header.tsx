@@ -21,11 +21,11 @@ export function PageHeader({
             {crumbs.map((crumb, index) => (
               <span key={`${crumb.label}-${String(index)}`} className="inline-flex items-center gap-1.5">
                 {crumb.href ? (
-                  <Link href={crumb.href} className="text-[#3EA6F4] hover:underline">
+                  <Link href={crumb.href} className="text-[#155A94] hover:underline">
                     {crumb.label}
                   </Link>
                 ) : (
-                  <span className="text-slate-500">{crumb.label}</span>
+                  <span className="text-slate-600">{crumb.label}</span>
                 )}
                 {index < crumbs.length - 1 ? (
                   <ChevronRight aria-hidden="true" className="h-3 w-3 text-slate-300" />
@@ -35,7 +35,7 @@ export function PageHeader({
           </nav>
         ) : null}
         <h1 className="text-[26px] font-medium tracking-[-0.025em] text-slate-900 sm:text-[28px]">{title}</h1>
-        {description ? <p className="mt-1 max-w-2xl text-sm text-slate-500">{description}</p> : null}
+        {description ? <p className="mt-1 max-w-2xl text-sm text-slate-600">{description}</p> : null}
       </div>
       {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
     </div>

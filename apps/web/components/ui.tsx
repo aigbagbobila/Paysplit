@@ -21,7 +21,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-[#2F9BEF] text-white shadow-sm hover:bg-[#2188D8] active:bg-[#1C77BE]',
+        default: 'bg-[#1C77BE] text-white shadow-sm hover:bg-[#165F9C] active:bg-[#124E7F]',
         outline:
           'border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900',
         secondary: 'bg-slate-100 text-slate-800 hover:bg-slate-200',
@@ -68,7 +68,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
       <input
         ref={ref}
         className={cn(
-          'flex h-11 w-full rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500',
+          'flex h-11 w-full rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-600 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-600',
           className,
         )}
         {...props}
@@ -85,7 +85,7 @@ export const Textarea = forwardRef<
     <textarea
       ref={ref}
       className={cn(
-        'flex min-h-[92px] w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-50',
+        'flex min-h-[92px] w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-600 focus:border-sky-400 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-50',
         className,
       )}
       {...props}
@@ -133,7 +133,7 @@ export function Field({
     <div className={cn('space-y-1.5', className)}>
       {label ? <Label htmlFor={htmlFor}>{label}</Label> : null}
       {children}
-      {hint && !error ? <p className="text-[11px] text-slate-500">{hint}</p> : null}
+      {hint && !error ? <p className="text-[11px] text-slate-600">{hint}</p> : null}
       {error ? (
         <p role="alert" className="flex items-center gap-1 text-[11px] font-medium text-rose-600">
           <AlertCircle aria-hidden="true" className="h-3 w-3" />
@@ -253,7 +253,7 @@ export function Modal({
               {title}
             </h2>
             {description ? (
-              <p id={descriptionId} className="mt-1 text-sm text-slate-500">
+              <p id={descriptionId} className="mt-1 text-sm text-slate-600">
                 {description}
               </p>
             ) : null}
@@ -262,7 +262,7 @@ export function Modal({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-lg p-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-600"
           >
             <X className="h-4 w-4" />
           </button>
@@ -281,7 +281,7 @@ export function Skeleton({ className }: { className?: string }) {
 
 export function LoadingState({ label = 'Loading…' }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500" role="status">
+    <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-600" role="status">
       <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
       {label}
     </div>
@@ -301,11 +301,11 @@ export function EmptyState({
 }) {
   return (
     <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-12 text-center">
-      <div className="grid h-11 w-11 place-items-center rounded-full bg-white text-slate-400 shadow-sm">
+      <div className="grid h-11 w-11 place-items-center rounded-full bg-white text-slate-600 shadow-sm">
         {icon ?? <Inbox aria-hidden="true" className="h-5 w-5" />}
       </div>
       <p className="mt-3 text-sm font-semibold text-slate-800">{title}</p>
-      {description ? <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">{description}</p> : null}
+      {description ? <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-600">{description}</p> : null}
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
@@ -360,7 +360,7 @@ export function Toggle({
       onClick={() => onChange(!checked)}
       className={cn(
         'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
-        checked ? 'bg-[#2F9BEF]' : 'bg-slate-300',
+        checked ? 'bg-[#1C77BE]' : 'bg-slate-300',
       )}
     >
       <span

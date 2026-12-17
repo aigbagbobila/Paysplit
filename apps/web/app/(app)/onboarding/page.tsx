@@ -153,15 +153,15 @@ export default function OnboardingPage() {
             <div className="border-b border-slate-100 bg-gradient-to-r from-[#F7FBFF] to-white p-5 sm:p-6">
               <div className="flex items-end justify-between gap-4">
                 <div>
-                  <p className="text-xs font-medium text-slate-500">Setup progress</p>
+                  <p className="text-xs font-medium text-slate-600">Setup progress</p>
                   <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
                     {percentFromBps(checklist.percentBps)}
                   </p>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-slate-600">
                     {checklist.completed} of {checklist.total} steps complete
                   </p>
                 </div>
-                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-sky-50 text-[#2F9BEF]">
+                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-sky-50 text-[#1C77BE]">
                   <ListChecks aria-hidden="true" className="h-5 w-5" />
                 </span>
               </div>
@@ -181,7 +181,7 @@ export default function OnboardingPage() {
                     <div className="flex min-w-0 items-start gap-3">
                       <span
                         className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
-                          item.complete ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-100 text-slate-500'
+                          item.complete ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {item.complete ? <Check className="h-4 w-4" /> : <Icon className="h-4 w-4" />}
@@ -191,7 +191,7 @@ export default function OnboardingPage() {
                           <p className="text-sm font-semibold text-slate-800">{item.label}</p>
                           {item.complete ? <Badge tone="success">Done</Badge> : <Badge tone="neutral">Pending</Badge>}
                         </div>
-                        <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{item.detail}</p>
+                        <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{item.detail}</p>
                       </div>
                     </div>
                     {item.complete ? null : isCollection && kycComplete ? (
@@ -234,7 +234,7 @@ export default function OnboardingPage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">Salary setup</h2>
-                <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                   Stage 2: salary, first wallet, first recipient and first rule. {setupDone} of{' '}
                   {setupProgress.length} done.
                 </p>
@@ -263,7 +263,7 @@ export default function OnboardingPage() {
                     </span>
                     <span className="min-w-0">
                       <span className="block text-xs font-semibold text-slate-800">{entry.label}</span>
-                      <span className="mt-0.5 block truncate text-[11px] text-slate-500">{entry.detail}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-slate-600">{entry.detail}</span>
                     </span>
                   </button>
                 </li>
@@ -275,37 +275,37 @@ export default function OnboardingPage() {
             <h2 className="text-sm font-semibold text-slate-900">Profile snapshot</h2>
             <dl className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
-                <dt className="text-[11px] text-slate-500">Full name</dt>
+                <dt className="text-[11px] text-slate-600">Full name</dt>
                 <dd className="mt-0.5 text-sm font-medium text-slate-800">{profile?.fullName || 'Not set'}</dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500">Email</dt>
+                <dt className="text-[11px] text-slate-600">Email</dt>
                 <dd className="mt-0.5 truncate text-sm font-medium text-slate-800">{profile?.email}</dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500">Employer</dt>
+                <dt className="text-[11px] text-slate-600">Employer</dt>
                 <dd className="mt-0.5 text-sm font-medium text-slate-800">{profile?.employerName || 'Not set'}</dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500">Expected salary</dt>
+                <dt className="text-[11px] text-slate-600">Expected salary</dt>
                 <dd className="mt-0.5 text-sm font-medium text-slate-800">
                   {profile?.expectedSalaryKobo ? formatKobo(profile.expectedSalaryKobo) : 'Not set'}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500">Expected payday</dt>
+                <dt className="text-[11px] text-slate-600">Expected payday</dt>
                 <dd className="mt-0.5 text-sm font-medium text-slate-800">
                   {profile?.expectedPayday ? `Day ${String(profile.expectedPayday)} of the month` : 'Not set'}
                 </dd>
               </div>
               <div>
-                <dt className="text-[11px] text-slate-500">Verification location</dt>
+                <dt className="text-[11px] text-slate-600">Verification location</dt>
                 <dd className="mt-0.5 text-sm font-medium text-slate-800">
                   {[profile?.verificationLocation, profile?.verificationCountry].filter(Boolean).join(', ') || 'Not set'}
                 </dd>
               </div>
             </dl>
-            <Link href="/settings" className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[#2188D8] hover:underline">
+            <Link href="/settings" className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[#155A94] hover:underline">
               Edit profile details <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </Card>
@@ -338,7 +338,7 @@ export default function OnboardingPage() {
               ) : null}
               <Link
                 href="/onboarding/kyc"
-                className="mt-5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#2F9BEF] text-sm font-medium text-white transition hover:bg-[#2188D8]"
+                className="mt-5 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#1C77BE] text-sm font-medium text-white transition hover:bg-[#165F9C]"
               >
                 {kyc?.status === 'VERIFIED' ? 'View verification' : kyc?.status === 'FAILED' ? 'Try again' : 'Start verification'}
                 <ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -357,19 +357,19 @@ export default function OnboardingPage() {
               <Skeleton className="mt-4 h-20 w-full" />
             ) : collection ? (
               <div className="mt-3 space-y-2 text-xs">
-                <p className="text-slate-500">Your dedicated salary account</p>
+                <p className="text-slate-600">Your dedicated salary account</p>
                 <p className="text-xl font-semibold tracking-tight text-slate-900">{collection.accountNumber}</p>
                 <p className="text-slate-600">
                   {collection.bankName} · {collection.accountName}
                 </p>
-                <p className="text-slate-400">Balance {formatKobo(collection.balanceKobo)}</p>
+                <p className="text-slate-600">Balance {formatKobo(collection.balanceKobo)}</p>
                 {collection.provisionedAt ? (
-                  <p className="text-slate-400">Created {formatDate(collection.provisionedAt)}</p>
+                  <p className="text-slate-600">Created {formatDate(collection.provisionedAt)}</p>
                 ) : null}
               </div>
             ) : (
               <div className="mt-3">
-                <p className="text-xs leading-relaxed text-slate-500">
+                <p className="text-xs leading-relaxed text-slate-600">
                   {kycComplete
                     ? 'Your account is usually created automatically when verification succeeds. Create it now if it was missed.'
                     : 'Verify your identity first; your dedicated account number is created right after.'}
@@ -386,7 +386,7 @@ export default function OnboardingPage() {
                     <Plus aria-hidden="true" className="h-4 w-4" /> Create collection account
                   </Button>
                 ) : (
-                  <Link href="/onboarding/kyc" className="mt-4 inline-flex text-xs font-medium text-[#2188D8] hover:underline">
+                  <Link href="/onboarding/kyc" className="mt-4 inline-flex text-xs font-medium text-[#155A94] hover:underline">
                     Verify identity first →
                   </Link>
                 )}
@@ -456,7 +456,7 @@ export default function OnboardingPage() {
               placeholder="Enter 11 digits"
             />
           </Field>
-          <p className="rounded-lg bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-500">
+          <p className="rounded-lg bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600">
             Your collection account is held with PaySplit&apos;s payment partner and is ledgered to you. In test
             mode no real salary should be sent to it.
           </p>

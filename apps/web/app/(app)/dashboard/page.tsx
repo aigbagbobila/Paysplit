@@ -143,7 +143,7 @@ export default function DashboardPage() {
       <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A1A27] via-[#0D2233] to-[#12364F] px-5 pb-16 pt-6 text-white sm:px-7 sm:pb-20 sm:pt-7">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-28 h-72 w-72 rounded-full bg-[#2F9BEF]/25 blur-3xl"
+          className="pointer-events-none absolute -right-16 -top-28 h-72 w-72 rounded-full bg-[#1C77BE]/25 blur-3xl"
         />
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -165,7 +165,7 @@ export default function DashboardPage() {
             </button>
             <Link
               href="/split-rules"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2F9BEF] px-3 text-xs font-medium text-white transition hover:bg-[#2188D8]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1C77BE] px-3 text-xs font-medium text-white transition hover:bg-[#165F9C]"
             >
               <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Create Rule
             </Link>
@@ -199,26 +199,26 @@ export default function DashboardPage() {
         <Card className="card-shadow p-5 sm:col-span-2 xl:col-span-1">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-medium text-slate-500">Unallocated Balance</p>
+              <p className="text-xs font-medium text-slate-600">Unallocated Balance</p>
               <p className="mt-2 text-[26px] font-semibold tracking-tight text-slate-900">
                 {formatKobo(collection?.balanceKobo ?? '0')}
               </p>
-              <p className="mt-1 text-[11px] text-slate-400">
+              <p className="mt-1 text-[11px] text-slate-600">
                 {collection
                   ? `Direct deposit account · ${collection.bankName} ${collection.maskedAccountNumber}`
                   : 'No collection account yet'}
               </p>
             </div>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-sky-50 text-[#2F9BEF]">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-sky-50 text-[#1C77BE]">
               <Wallet aria-hidden="true" className="h-4 w-4" />
             </span>
           </div>
           {collection ? (
-            <p className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-sky-50 px-2 py-1 text-[10px] font-medium text-[#2188D8]">
+            <p className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-sky-50 px-2 py-1 text-[10px] font-medium text-[#155A94]">
               {collection.accountName} <ArrowUpRight className="h-3 w-3" />
             </p>
           ) : (
-            <Link href="/onboarding" className="mt-4 inline-flex text-[11px] font-medium text-[#2188D8] hover:underline">
+            <Link href="/onboarding" className="mt-4 inline-flex text-[11px] font-medium text-[#155A94] hover:underline">
               Set up your collection account →
             </Link>
           )}
@@ -226,15 +226,15 @@ export default function DashboardPage() {
 
         <Card className="p-5">
           <div className="flex items-start justify-between">
-            <p className="text-xs font-medium text-slate-500">Split Allocation</p>
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-50 text-slate-400">
+            <p className="text-xs font-medium text-slate-600">Split Allocation</p>
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-50 text-slate-600">
               <Split aria-hidden="true" className="h-3.5 w-3.5" />
             </span>
           </div>
           <p className="mt-2 text-[24px] font-semibold tracking-tight text-slate-900">
             {formatKobo(allocationTotal)}
           </p>
-          <p className="mt-1 text-[11px] text-slate-400">
+          <p className="mt-1 text-[11px] text-slate-600">
             {dashboard.salaryDistribution
               ? `${percentFromBps(
                   10_000 - dashboard.salaryDistribution.remainderBps,
@@ -245,23 +245,23 @@ export default function DashboardPage() {
 
         <Card className="p-5">
           <div className="flex items-start justify-between">
-            <p className="text-xs font-medium text-slate-500">Total in Vaults</p>
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-50 text-slate-400">
+            <p className="text-xs font-medium text-slate-600">Total in Vaults</p>
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-50 text-slate-600">
               <Wallet aria-hidden="true" className="h-3.5 w-3.5" />
             </span>
           </div>
           <p className="mt-2 text-[24px] font-semibold tracking-tight text-slate-900">
             {formatKobo(dashboard.totalWalletBalanceKobo)}
           </p>
-          <p className="mt-1 text-[11px] text-slate-400">
+          <p className="mt-1 text-[11px] text-slate-600">
             {dashboard.savings.wallets.length} active wallet{dashboard.savings.wallets.length === 1 ? '' : 's'}
           </p>
         </Card>
 
         <Card className="p-5">
           <div className="flex items-start justify-between">
-            <p className="text-xs font-medium text-slate-500">Next Split Run</p>
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-50 text-slate-400">
+            <p className="text-xs font-medium text-slate-600">Next Split Run</p>
+            <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-50 text-slate-600">
               <Bell aria-hidden="true" className="h-3.5 w-3.5" />
             </span>
           </div>
@@ -272,7 +272,7 @@ export default function DashboardPage() {
             {dashboard.schedule?.enabled ? (
               <Badge tone="success">Active · day {dashboard.schedule.dayOfMonth}</Badge>
             ) : (
-              <Link href="/split-rules#schedule" className="text-[11px] font-medium text-[#2188D8] hover:underline">
+              <Link href="/split-rules#schedule" className="text-[11px] font-medium text-[#155A94] hover:underline">
                 Set a payday schedule →
               </Link>
             )}
@@ -285,7 +285,7 @@ export default function DashboardPage() {
           <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Salary Allocation & Split Cash Flow</h2>
-              <p className="mt-0.5 text-xs text-slate-400">Every inflow and its split, in one view.</p>
+              <p className="mt-0.5 text-xs text-slate-600">Every inflow and its split, in one view.</p>
             </div>
           </div>
           <SalaryFlowChart dashboard={dashboard} />
@@ -293,7 +293,7 @@ export default function DashboardPage() {
         <Card className="p-5 sm:p-6">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900">Salary Partition</h2>
-            <Link href="/split-rules" className="text-[11px] font-medium text-[#2188D8] hover:underline">
+            <Link href="/split-rules" className="text-[11px] font-medium text-[#155A94] hover:underline">
               Edit rules
             </Link>
           </div>
@@ -306,7 +306,7 @@ export default function DashboardPage() {
           <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Recent Activity & Splits</h2>
-              <p className="mt-0.5 text-xs text-slate-400">Latest money movements across your account.</p>
+              <p className="mt-0.5 text-xs text-slate-600">Latest money movements across your account.</p>
             </div>
             <div className="flex items-center gap-2">
               <PillTabs
@@ -319,7 +319,7 @@ export default function DashboardPage() {
                   { value: 'beneficiary', label: 'Beneficiary' },
                 ]}
               />
-              <Link href="/transactions" className="text-[11px] font-medium text-[#2188D8] hover:underline">
+              <Link href="/transactions" className="text-[11px] font-medium text-[#155A94] hover:underline">
                 View all
               </Link>
             </div>
@@ -337,7 +337,7 @@ export default function DashboardPage() {
           <Card className="p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">Destinations</h2>
-              <Link href="/destinations" className="text-[11px] font-medium text-[#2188D8] hover:underline">
+              <Link href="/destinations" className="text-[11px] font-medium text-[#155A94] hover:underline">
                 Manage
               </Link>
             </div>
@@ -347,7 +347,7 @@ export default function DashboardPage() {
                   title="No wallets yet"
                   description="Create a savings, bills or goal wallet to start partitioning your salary."
                   action={
-                    <Link href="/destinations" className="text-xs font-medium text-[#2188D8] hover:underline">
+                    <Link href="/destinations" className="text-xs font-medium text-[#155A94] hover:underline">
                       Create a wallet →
                     </Link>
                   }
@@ -368,7 +368,7 @@ export default function DashboardPage() {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-xs font-semibold text-slate-800">{wallet.name}</span>
-                          <span className="block text-[10px] text-slate-400">
+                          <span className="block text-[10px] text-slate-600">
                             {wallet.purpose || wallet.type}
                             {wallet.targetKobo ? ` · ${percentFromBps(wallet.progressBps)} of target` : ''}
                           </span>
@@ -387,7 +387,7 @@ export default function DashboardPage() {
           <Card className="p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">Notifications</h2>
-              <Link href="/notifications" className="text-[11px] font-medium text-[#2188D8] hover:underline">
+              <Link href="/notifications" className="text-[11px] font-medium text-[#155A94] hover:underline">
                 {unread > 0 ? `${String(unread)} unread` : 'View all'}
               </Link>
             </div>
@@ -397,7 +397,7 @@ export default function DashboardPage() {
                 <Skeleton className="h-12 w-full" />
               </div>
             ) : (notificationsQuery.data?.items.length ?? 0) === 0 ? (
-              <p className="mt-3 text-xs leading-relaxed text-slate-400">
+              <p className="mt-3 text-xs leading-relaxed text-slate-600">
                 You&apos;re all caught up. Salary and split updates will show here.
               </p>
             ) : (
@@ -406,14 +406,14 @@ export default function DashboardPage() {
                   <li key={notification.id} className="rounded-xl border border-slate-100 p-3">
                     <div className="flex items-center gap-2">
                       {!notification.readAt ? (
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2F9BEF]" />
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#1C77BE]" />
                       ) : null}
                       <p className="truncate text-xs font-medium text-slate-800">{notification.title}</p>
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-500">
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-600">
                       {notification.body}
                     </p>
-                    <p className="mt-1 text-[10px] text-slate-400">{formatDayMonth(notification.createdAt)}</p>
+                    <p className="mt-1 text-[10px] text-slate-600">{formatDayMonth(notification.createdAt)}</p>
                   </li>
                 ))}
               </ul>

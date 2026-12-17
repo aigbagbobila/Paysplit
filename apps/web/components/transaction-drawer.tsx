@@ -119,7 +119,7 @@ export function TransactionDrawer({
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-600"
           >
             <X className="h-4 w-4" />
           </button>
@@ -138,7 +138,7 @@ export function TransactionDrawer({
         ) : transaction && detail ? (
           <>
             <div className="border-b border-slate-100 px-5 py-6 text-center">
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600">
                 {transaction.direction === 'CREDIT' ? 'Total Received Amount' : 'Total Disbursed Amount'}
               </p>
               <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
@@ -151,31 +151,31 @@ export function TransactionDrawer({
 
             <dl className="divide-y divide-slate-100 px-5 text-sm">
               <div className="flex items-start justify-between gap-6 py-3.5">
-                <dt className="text-xs text-slate-500">Recipient / Destination</dt>
+                <dt className="text-xs text-slate-600">Recipient / Destination</dt>
                 <dd className="text-right text-xs font-semibold text-slate-800">
                   {transaction.destination?.name ?? titleCase(transaction.type)}
                 </dd>
               </div>
               <div className="flex items-start justify-between gap-6 py-3.5">
-                <dt className="text-xs text-slate-500">Destination Type</dt>
+                <dt className="text-xs text-slate-600">Destination Type</dt>
                 <dd className="text-right text-xs font-semibold text-slate-800">
                   {transaction.destination ? titleCase(transaction.destination.type) : titleCase(transaction.type)}
                 </dd>
               </div>
               <div className="flex items-start justify-between gap-6 py-3.5">
-                <dt className="text-xs text-slate-500">Timestamp</dt>
+                <dt className="text-xs text-slate-600">Timestamp</dt>
                 <dd className="text-right text-xs font-medium text-slate-700">
                   {formatDateTime(transaction.occurredAt)}
                 </dd>
               </div>
               <div className="flex items-start justify-between gap-6 py-3.5">
-                <dt className="text-xs text-slate-500">Settlement Reference</dt>
+                <dt className="text-xs text-slate-600">Settlement Reference</dt>
                 <dd className="max-w-[220px] break-all text-right font-mono text-[11px] text-slate-700">
                   {transaction.providerReference ?? transaction.id}
                 </dd>
               </div>
               <div className="flex items-start justify-between gap-6 py-3.5">
-                <dt className="text-xs text-slate-500">Category</dt>
+                <dt className="text-xs text-slate-600">Category</dt>
                 <dd className="text-right text-xs font-medium text-slate-700">
                   {transaction.type === 'PAY_IN'
                     ? 'Salary'
@@ -188,15 +188,15 @@ export function TransactionDrawer({
 
             {detail.timeline.length > 0 ? (
               <div className="border-t border-slate-100 px-5 py-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Timeline</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Timeline</p>
                 <ol className="mt-3 space-y-3">
                   {detail.timeline.map((event, index) => (
                     <li key={`${event.status}-${String(index)}`} className="flex gap-3 text-xs">
-                      <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#2F9BEF]" />
+                      <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1C77BE]" />
                       <div>
                         <p className="font-medium text-slate-800">{statusLabel(event.status)}</p>
-                        <p className="text-slate-400">{formatDateTime(event.at)}</p>
-                        {event.note ? <p className="mt-0.5 text-slate-500">{event.note}</p> : null}
+                        <p className="text-slate-600">{formatDateTime(event.at)}</p>
+                        {event.note ? <p className="mt-0.5 text-slate-600">{event.note}</p> : null}
                       </div>
                     </li>
                   ))}
@@ -206,18 +206,18 @@ export function TransactionDrawer({
 
             {detail.ledgerEntries.length > 0 ? (
               <div className="border-t border-slate-100 px-5 py-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Ledger entries</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Ledger entries</p>
                 <div className="mt-3 space-y-2">
                   {detail.ledgerEntries.map((entry) => (
                     <div key={entry.id} className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <Badge tone="info">{titleCase(entry.kind)}</Badge>
-                        <span className="font-mono text-[10px] text-slate-400">{entry.reference}</span>
+                        <span className="font-mono text-[10px] text-slate-600">{entry.reference}</span>
                       </div>
                       <div className="mt-2 space-y-1">
                         {entry.lines.map((line, index) => (
                           <div key={`${entry.id}-${String(index)}`} className="flex justify-between text-[11px]">
-                            <span className="truncate text-slate-500">{line.accountCode}</span>
+                            <span className="truncate text-slate-600">{line.accountCode}</span>
                             <span className="ml-2 whitespace-nowrap font-medium text-slate-700">
                               {line.direction === 'DEBIT' ? 'Dr' : 'Cr'} {formatKobo(line.amountKobo)}
                             </span>
@@ -235,7 +235,7 @@ export function TransactionDrawer({
                 <Link
                   href={`/transactions/${encodeURIComponent(transaction.id)}`}
                   onClick={onClose}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2188D8] hover:underline"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#155A94] hover:underline"
                 >
                   Open full page <ExternalLink className="h-3.5 w-3.5" />
                 </Link>

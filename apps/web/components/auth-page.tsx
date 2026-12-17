@@ -53,11 +53,11 @@ export function AuthPage({ mode }: { mode: 'sign-in' | 'sign-up' }) {
           <div className="w-full max-w-[440px]">
             <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-[0_24px_70px_-30px_rgba(15,23,42,0.25)] sm:p-8">
               <div className="text-center">
-                <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-sky-50 text-[#2F9BEF]">
+                <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-sky-50 text-[#1C77BE]">
                   <KeyRound aria-hidden="true" className="h-5 w-5" />
                 </div>
                 <h1 className="mt-4 text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
-                <p className="mt-2 text-sm leading-relaxed text-slate-500">{subtitle}</p>
+                <p className="mt-2 text-sm leading-relaxed text-slate-600">{subtitle}</p>
               </div>
 
               {clerkEnabled ? (
@@ -108,18 +108,18 @@ export function AuthPage({ mode }: { mode: 'sign-in' | 'sign-up' }) {
                   <Button className="w-full" onClick={continueWithToken}>
                     Continue to dashboard
                   </Button>
-                  <p className="text-center text-xs text-slate-500">
+                  <p className="text-center text-xs text-slate-600">
                     {mode === 'sign-in' ? (
                       <>
                         New here?{' '}
-                        <Link href="/sign-up" className="font-medium text-[#2188D8] hover:underline">
+                        <Link href="/sign-up" className="font-medium text-[#155A94] hover:underline">
                           Create an account
                         </Link>
                       </>
                     ) : (
                       <>
                         Already have an account?{' '}
-                        <Link href="/sign-in" className="font-medium text-[#2188D8] hover:underline">
+                        <Link href="/sign-in" className="font-medium text-[#155A94] hover:underline">
                           Sign in
                         </Link>
                       </>
@@ -128,7 +128,7 @@ export function AuthPage({ mode }: { mode: 'sign-in' | 'sign-up' }) {
                 </div>
               )}
             </div>
-            <p className="mt-6 text-center text-xs text-slate-400">
+            <p className="mt-6 text-center text-xs text-slate-600">
               Test mode. No real money moves. Your BVN/NIN and selfie are never stored.
             </p>
           </div>

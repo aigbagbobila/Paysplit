@@ -104,7 +104,7 @@ export default function NotificationsPage() {
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
           <h2 className="text-sm font-semibold text-slate-900">Recent notifications</h2>
-          <p aria-live="polite" className="text-xs text-slate-500">
+          <p aria-live="polite" className="text-xs text-slate-600">
             {unread > 0 ? `${String(unread)} unread` : 'All caught up'}
           </p>
         </div>
@@ -149,7 +149,7 @@ export default function NotificationsPage() {
                 >
                   <span
                     className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${
-                      isUnread ? 'bg-sky-50 text-[#2F9BEF]' : 'bg-slate-100 text-slate-500'
+                      isUnread ? 'bg-sky-50 text-[#1C77BE]' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
                     <Icon aria-hidden="true" className="h-4 w-4" />
@@ -162,7 +162,7 @@ export default function NotificationsPage() {
                       {isUnread ? <Badge tone="info">New</Badge> : null}
                     </div>
                     <p className="mt-0.5 break-words text-xs leading-relaxed text-slate-600">{item.body}</p>
-                    <p className="mt-1.5 text-[11px] text-slate-400">
+                    <p className="mt-1.5 text-[11px] text-slate-600">
                       <span title={titleCase(item.type)}>{titleCase(item.type)}</span> ·{' '}
                       {relativeTime(item.createdAt)}
                     </p>

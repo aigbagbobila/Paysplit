@@ -69,11 +69,11 @@ function InfoRow({
 }) {
   return (
     <div className="flex items-start gap-3 px-5 py-3.5">
-      <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-50 text-slate-500">
+      <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-50 text-slate-600">
         <Icon aria-hidden="true" className="h-4 w-4" />
       </span>
       <div className="min-w-0">
-        <dt className="text-[11px] font-medium text-slate-500">{label}</dt>
+        <dt className="text-[11px] font-medium text-slate-600">{label}</dt>
         <dd className="mt-0.5 break-words text-sm font-medium text-slate-900">{children}</dd>
       </div>
     </div>
@@ -269,7 +269,7 @@ export default function ProfilePage() {
                 <h2 id="personal-heading" className="text-sm font-semibold text-slate-900">
                   Personal information
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-600">
                   Onboarding progress: {percentFromBps(profile.progress.percentBps)} (
                   {profile.progress.completed} of {profile.progress.total} steps)
                 </p>
@@ -312,10 +312,10 @@ export default function ProfilePage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 id="kyc-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                    <BadgeCheck aria-hidden="true" className="h-4 w-4 text-[#2F9BEF]" />
+                    <BadgeCheck aria-hidden="true" className="h-4 w-4 text-[#1C77BE]" />
                     Identity verification (KYC)
                   </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
                     Only a verified identity can send money to recipients. The server enforces this.
                   </p>
                 </div>
@@ -339,10 +339,10 @@ export default function ProfilePage() {
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
               <div>
                 <h2 id="account-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <Landmark aria-hidden="true" className="h-4 w-4 text-[#2F9BEF]" />
+                  <Landmark aria-hidden="true" className="h-4 w-4 text-[#1C77BE]" />
                   Collection account
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-600">
                   The dedicated account your salary is paid into.
                 </p>
               </div>
@@ -360,7 +360,7 @@ export default function ProfilePage() {
             ) : collection ? (
               <div className="p-5">
                 <div className="rounded-xl border border-slate-100 bg-gradient-to-br from-[#F5FAFF] to-white p-4">
-                  <p className="text-[11px] font-medium text-slate-500">Account number</p>
+                  <p className="text-[11px] font-medium text-slate-600">Account number</p>
                   <div className="mt-1 flex items-center justify-between gap-3">
                     <p className="font-mono text-2xl font-semibold tracking-wide text-slate-900">
                       {maskNumber(collection.accountNumber)}
@@ -374,25 +374,25 @@ export default function ProfilePage() {
                       <Copy aria-hidden="true" className="h-3.5 w-3.5" /> Copy
                     </Button>
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-500">
+                  <p className="mt-1 text-[11px] text-slate-600">
                     The number is partly hidden. Copy puts the full number on your clipboard.
                   </p>
                 </div>
                 <dl className="mt-4 grid gap-3 text-xs sm:grid-cols-2">
                   <div>
-                    <dt className="text-slate-500">Account name</dt>
+                    <dt className="text-slate-600">Account name</dt>
                     <dd className="mt-0.5 font-medium text-slate-900">{collection.accountName}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Bank</dt>
+                    <dt className="text-slate-600">Bank</dt>
                     <dd className="mt-0.5 font-medium text-slate-900">{collection.bankName}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Balance</dt>
+                    <dt className="text-slate-600">Balance</dt>
                     <dd className="mt-0.5 font-medium text-slate-900">{formatKobo(collection.balanceKobo)}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">Provisioned</dt>
+                    <dt className="text-slate-600">Provisioned</dt>
                     <dd className="mt-0.5 font-medium text-slate-900">
                       {collection.provisionedAt ? formatDate(collection.provisionedAt) : 'Not recorded'}
                     </dd>
@@ -433,11 +433,11 @@ export default function ProfilePage() {
             ) : collectionMissing || collectionQuery.isError ? (
               <div className="p-5">
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 text-center">
-                  <span className="mx-auto grid h-10 w-10 place-items-center rounded-full bg-white text-slate-400 shadow-sm">
+                  <span className="mx-auto grid h-10 w-10 place-items-center rounded-full bg-white text-slate-600 shadow-sm">
                     <Landmark aria-hidden="true" className="h-5 w-5" />
                   </span>
                   <p className="mt-2.5 text-sm font-semibold text-slate-800">No collection account yet</p>
-                  <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-slate-500">
+                  <p className="mx-auto mt-1 max-w-xs text-xs leading-relaxed text-slate-600">
                     {verified
                       ? 'Your identity is verified. Create your dedicated account now; it is usually created automatically after verification.'
                       : 'Verify your identity first. Your dedicated account is created right after.'}
@@ -455,7 +455,7 @@ export default function ProfilePage() {
                   ) : (
                     <Link
                       href="/onboarding/kyc"
-                      className="mt-4 inline-flex h-10 items-center justify-center rounded-lg bg-[#2F9BEF] px-4 text-sm font-medium text-white transition hover:bg-[#2188D8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2"
+                      className="mt-4 inline-flex h-10 items-center justify-center rounded-lg bg-[#1C77BE] px-4 text-sm font-medium text-white transition hover:bg-[#165F9C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2"
                     >
                       Verify identity first
                     </Link>
@@ -622,7 +622,7 @@ export default function ProfilePage() {
               }}
             />
           </Field>
-          <p className="rounded-lg bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-500">
+          <p className="rounded-lg bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600">
             The collection account is held with PaySplit&apos;s payment partner. In test mode, do
             not send real salary to it.
           </p>
@@ -645,7 +645,7 @@ function KycSummaryBlock({ kyc }: { kyc: KycSummary | undefined }) {
     <dl className="mt-3 grid gap-3 text-xs sm:grid-cols-2">
       {kyc.idType && kyc.idLast4 ? (
         <div>
-          <dt className="text-slate-500">ID document</dt>
+          <dt className="text-slate-600">ID document</dt>
           <dd className="mt-0.5 font-medium text-slate-900">
             {kyc.idType} ending {kyc.idLast4}
           </dd>
@@ -653,19 +653,19 @@ function KycSummaryBlock({ kyc }: { kyc: KycSummary | undefined }) {
       ) : null}
       {kyc.submittedAt ? (
         <div>
-          <dt className="text-slate-500">Submitted</dt>
+          <dt className="text-slate-600">Submitted</dt>
           <dd className="mt-0.5 font-medium text-slate-900">{formatDateTime(kyc.submittedAt)}</dd>
         </div>
       ) : null}
       {kyc.decidedAt ? (
         <div>
-          <dt className="text-slate-500">Decided</dt>
+          <dt className="text-slate-600">Decided</dt>
           <dd className="mt-0.5 font-medium text-slate-900">{formatDateTime(kyc.decidedAt)}</dd>
         </div>
       ) : null}
       {kyc.status === 'FAILED' && kyc.failureReason ? (
         <div className="sm:col-span-2">
-          <dt className="text-slate-500">Reason</dt>
+          <dt className="text-slate-600">Reason</dt>
           <dd className="mt-0.5 font-medium text-rose-700">{titleCase(kyc.failureReason)}</dd>
         </div>
       ) : null}

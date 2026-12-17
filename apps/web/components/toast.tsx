@@ -68,7 +68,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 aria-hidden="true"
                 className={cn(
                   'mt-0.5 h-5 w-5 shrink-0',
-                  item.variant === 'success' && 'text-emerald-600',
+                  item.variant === 'success' && 'text-emerald-700',
                   item.variant === 'error' && 'text-rose-600',
                   item.variant === 'info' && 'text-sky-600',
                 )}
@@ -85,7 +85,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 type="button"
                 aria-label="Dismiss notification"
                 onClick={() => dismiss(item.id)}
-                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-md p-1 text-slate-600 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X className="h-4 w-4" />
               </button>
