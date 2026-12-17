@@ -5,11 +5,9 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
-  type DestinationType,
   type Preview,
   type RuleDraft,
   type RuleKind,
-  type SplitRule,
 } from '@paysplit/api-client';
 import {
   ArrowDown,
@@ -49,180 +47,24 @@ import {
   koboToNairaInput,
   parseNairaToKobo,
   percentFromBps,
-  percentInputFromBps,
   statusLabel,
 } from '@/lib/format';
 
-const MIN_FIXED_KOBO = 100n;
-const MAX_PERCENT_BPS = 10_000;
-const MAX_RULES = 20;
-
-interface RuleForm {
-  key: string;
-  name: string;
-  kind: RuleKind;
-  /** Naira text for FIXED rules. */
-  amount: string;
-  /** Percent text for PERCENT rules (up to 2 decimals). */
-  percent: string;
-  /** `${DestinationType}:${id}` or empty. */
-  destinationKey: string;
-  enabled: boolean;
-}
-
-interface RuleErrors {
-  name?: string;
-  amount?: string;
-  percent?: string;
-  destination?: string;
-}
-
-function makeKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `rule-${String(Date.now())}-${Math.random().toString(36).slice(2)}`;
-}
-
-function makeIdempotencyKey(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `web-${crypto.randomUUID()}`;
-  }
-  return `web-${String(Date.now())}-${Math.random().toString(36).slice(2)}`;
-}
-
-function destinationKey(type: DestinationType, id: string): string {
-  return `${type}:${id}`;
-}
-
-function parseDestinationKey(key: string): { type: DestinationType; id: string } | null {
-  const separator = key.indexOf(':');
-  if (separator <= 0) return null;
-  const type = key.slice(0, separator);
-  const id = key.slice(separator + 1);
-  if (!id) return null;
-  if (type !== 'SAVINGS' && type !== 'BENEFICIARY') return null;
-  return { type, id };
-}
-
-function fromServer(rules: SplitRule[]): RuleForm[] {
-  return rules.map((rule) => ({
-    key: rule.id,
-    name: rule.name,
-    kind: rule.kind,
-    amount:
-      rule.kind === 'FIXED' && rule.fixedAmountKobo !== null
-        ? koboToNairaInput(rule.fixedAmountKobo)
-        : '',
-    percent:
-      rule.kind === 'PERCENT' && rule.percentBps !== null
-        ? percentInputFromBps(rule.percentBps)
-        : '',
-    destinationKey:
-      rule.destinationType === 'SAVINGS' && rule.savingsWallet
-        ? destinationKey('SAVINGS', rule.savingsWallet.id)
-        : rule.destinationType === 'BENEFICIARY' && rule.beneficiary
-          ? destinationKey('BENEFICIARY', rule.beneficiary.id)
-          : '',
-    enabled: rule.enabled,
-  }));
-}
-
-function emptyRule(): RuleForm {
-  return {
-    key: makeKey(),
-    name: '',
-    kind: 'PERCENT',
-    amount: '',
-    percent: '',
-    destinationKey: '',
-    enabled: true,
-  };
-}
-
-function validateRule(rule: RuleForm): RuleErrors {
-  const errors: RuleErrors = {};
-  const name = rule.name.trim();
-  if (!name) errors.name = 'Give this rule a name.';
-  else if (name.length > 60) errors.name = 'Keep the name under 60 characters.';
-
-  if (!parseDestinationKey(rule.destinationKey)) {
-    errors.destination = 'Choose a wallet or recipient.';
-  }
-
-  if (rule.kind === 'FIXED') {
-    if (!rule.amount.trim()) {
-      errors.amount = 'Enter an amount in Naira.';
-    } else {
-      const kobo = parseNairaToKobo(rule.amount);
-      if (kobo === null) {
-        errors.amount = 'Enter a Naira amount with at most 2 decimals.';
-      } else if (BigInt(kobo) < MIN_FIXED_KOBO) {
-        errors.amount = 'The smallest fixed amount is ₦1.';
-      }
-    }
-  } else if (!rule.percent.trim()) {
-    errors.percent = 'Enter a percentage.';
-  } else {
-    const bps = bpsFromPercentInput(rule.percent);
-    if (bps === null || bps < 1) {
-      errors.percent = 'Enter a percentage between 0.01 and 100.';
-    } else if (bps > MAX_PERCENT_BPS) {
-      errors.percent = 'A percentage cannot be more than 100%.';
-    }
-  }
-
-  return errors;
-}
-
-function toDraft(rule: RuleForm): RuleDraft | null {
-  const destination = parseDestinationKey(rule.destinationKey);
-  if (!destination) return null;
-  const base = {
-    name: rule.name.trim(),
-    kind: rule.kind,
-    destinationType: destination.type,
-    enabled: rule.enabled,
-    ...(destination.type === 'SAVINGS'
-      ? { savingsWalletId: destination.id }
-      : { beneficiaryId: destination.id }),
-  };
-  if (rule.kind === 'FIXED') {
-    const kobo = parseNairaToKobo(rule.amount);
-    if (kobo === null) return null;
-    return { ...base, fixedAmountKobo: kobo };
-  }
-  const bps = bpsFromPercentInput(rule.percent);
-  if (bps === null) return null;
-  return { ...base, percentBps: bps };
-}
-
-function ordinal(day: number): string {
-  if (day === 1 || day === 21) return 'st';
-  if (day === 2 || day === 22) return 'nd';
-  if (day === 3 || day === 23) return 'rd';
-  return 'th';
-}
-
-function describeRule(rule: SplitRule): string {
-  const share =
-    rule.kind === 'FIXED'
-      ? formatKobo(rule.fixedAmountKobo ?? '0')
-      : percentFromBps(rule.percentBps);
-  const target =
-    rule.destinationType === 'SAVINGS'
-      ? (rule.savingsWallet?.name ?? 'Wallet')
-      : rule.beneficiary
-        ? `${rule.beneficiary.label} (${rule.beneficiary.maskedAccountNumber})`
-        : 'Recipient';
-  return `${share} → ${target}`;
-}
-
-function apiErrorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof Error) return error.message;
-  return 'Please try again.';
-}
+import {
+  apiErrorMessage,
+  describeRule,
+  destinationKey,
+  emptyRule,
+  fromServer,
+  MAX_PERCENT_BPS,
+  MAX_RULES,
+  makeIdempotencyKey,
+  ordinal,
+  type RuleErrors,
+  type RuleForm,
+  toDraft,
+  validateRule,
+} from '@/lib/rule-builder';
 
 export default function SplitRulesPage() {
   const api = useApi();
@@ -646,7 +488,7 @@ export default function SplitRulesPage() {
                 <h2 id="rules-heading" className="text-sm font-semibold text-slate-900">
                   Your rules
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-600">
                   Priority 1 is paid first. Use the arrows to change the order.
                 </p>
               </div>
@@ -662,11 +504,11 @@ export default function SplitRulesPage() {
             ) : rules.length === 0 ? (
               <div className="p-5">
                 <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-6 py-12 text-center">
-                  <span className="grid h-11 w-11 place-items-center rounded-full bg-white text-slate-400 shadow-sm">
+                  <span className="grid h-11 w-11 place-items-center rounded-full bg-white text-slate-600 shadow-sm">
                     <Split aria-hidden="true" className="h-5 w-5" />
                   </span>
                   <p className="mt-3 text-sm font-semibold text-slate-800">No split rules yet</p>
-                  <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-500">
+                  <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-600">
                     Add your first rule to choose how each salary is shared between wallets and
                     recipients.
                   </p>
@@ -674,9 +516,9 @@ export default function SplitRulesPage() {
                     <Plus aria-hidden="true" className="h-4 w-4" /> Add your first rule
                   </Button>
                   {!hasDestinations ? (
-                    <p className="mt-3 max-w-sm text-xs text-slate-500">
+                    <p className="mt-3 max-w-sm text-xs text-slate-600">
                       Add a wallet or recipient first in{' '}
-                      <Link href="/destinations" className="font-medium text-[#2F9BEF] hover:underline">
+                      <Link href="/destinations" className="font-medium text-[#1C77BE] hover:underline">
                         Destinations
                       </Link>
                       .
@@ -720,7 +562,7 @@ export default function SplitRulesPage() {
                           <span className="grid h-6 w-6 place-items-center rounded-full bg-[#EAF5FF] text-[11px] font-semibold text-[#155A94]">
                             {index + 1}
                           </span>
-                          <span className="text-xs font-medium text-slate-500">Priority {index + 1}</span>
+                          <span className="text-xs font-medium text-slate-600">Priority {index + 1}</span>
                           {!rule.enabled ? <Badge tone="neutral">Paused</Badge> : null}
                         </div>
                         <div className="flex items-center gap-1">
@@ -752,7 +594,7 @@ export default function SplitRulesPage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8 text-slate-400 hover:text-rose-600"
+                            className="h-8 w-8 text-slate-600 hover:text-rose-600"
                             aria-label={`Remove ${rule.name.trim() || `rule ${String(index + 1)}`}`}
                             onClick={() => removeRule(rule.key)}
                           >
@@ -859,7 +701,7 @@ export default function SplitRulesPage() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-slate-600">
                       {enabledCount} active rule{enabledCount === 1 ? '' : 's'} · percent total{' '}
                       {percentFromBps(percentTotalBps)}
                     </p>
@@ -894,7 +736,7 @@ export default function SplitRulesPage() {
                 <h2 id="preview-heading" className="text-sm font-semibold text-slate-900">
                   Live preview
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-600">
                   See how a salary is shared before you save. Nothing moves here.
                 </p>
               </div>
@@ -920,7 +762,7 @@ export default function SplitRulesPage() {
                     }}
                   />
                 </Field>
-                <p className="text-xs leading-relaxed text-slate-500">
+                <p className="text-xs leading-relaxed text-slate-600">
                   Preview uses your current rules in the form. Save to apply them to the next
                   salary credit.
                 </p>
@@ -929,12 +771,12 @@ export default function SplitRulesPage() {
               <div aria-live="polite" className="px-5 py-5">
                 {!drafts ? (
                   <p className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-                    <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                    <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" />
                     Fix the highlighted fields to see a live preview.
                   </p>
                 ) : grossKobo === null ? (
                   <p className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-                    <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                    <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" />
                     Enter a salary amount above to preview this rule set.
                   </p>
                 ) : previewQuery.isLoading ? (
@@ -961,10 +803,10 @@ export default function SplitRulesPage() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 id="schedule-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                    <CalendarDays aria-hidden="true" className="h-4 w-4 text-[#2F9BEF]" />
+                    <CalendarDays aria-hidden="true" className="h-4 w-4 text-[#1C77BE]" />
                     Payday schedule
                   </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
                     The scheduler checks for unsplit salary credits on this day each month
                     (Africa/Lagos).
                   </p>
@@ -1002,7 +844,7 @@ export default function SplitRulesPage() {
                   <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2.5">
                     <div>
                       <p className="text-xs font-medium text-slate-700">Catch up automatically</p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11px] text-slate-600">
                         Toggle off to stop scheduled checks.
                       </p>
                     </div>
@@ -1057,7 +899,7 @@ export default function SplitRulesPage() {
                         <p className="truncate font-medium text-slate-800">
                           {rule.priority}. {rule.name}
                         </p>
-                        <p className="mt-0.5 truncate text-slate-500">{describeRule(rule)}</p>
+                        <p className="mt-0.5 truncate text-slate-600">{describeRule(rule)}</p>
                       </div>
                       <Badge tone={rule.enabled ? 'success' : 'neutral'}>
                         {rule.enabled ? 'Active' : 'Paused'}
@@ -1066,7 +908,7 @@ export default function SplitRulesPage() {
                   ))}
                 </ul>
               ) : (
-                <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">
                   Nothing saved yet. Save a rule set to see it here.
                 </p>
               )}
@@ -1088,7 +930,7 @@ export default function SplitRulesPage() {
                 PaySplit. Recipient shares are paid through HePaid (test mode).
               </p>
               <div className="mt-3 flex items-center justify-between rounded-lg border border-white bg-white/80 px-3 py-2 text-xs">
-                <span className="text-slate-500">Collection balance</span>
+                <span className="text-slate-600">Collection balance</span>
                 <span className="font-semibold text-slate-900">
                   {collectionBalanceKobo !== null ? formatKobo(collectionBalanceKobo) : '—'}
                 </span>
@@ -1139,13 +981,13 @@ export default function SplitRulesPage() {
       >
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-            <span className="text-slate-500">Amount in collection account</span>
+            <span className="text-slate-600">Amount in collection account</span>
             <span className="font-semibold text-slate-900">
               {collectionBalanceKobo !== null ? formatKobo(collectionBalanceKobo) : '—'}
             </span>
           </div>
           <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-            <span className="text-slate-500">Saved active rules</span>
+            <span className="text-slate-600">Saved active rules</span>
             <span className="font-semibold text-slate-900">
               {rulesQuery.data?.filter((rule) => rule.enabled).length ?? 0}
             </span>
@@ -1181,7 +1023,7 @@ export default function SplitRulesPage() {
               ) : null}
             </div>
           ) : null}
-          <p className="text-[11px] leading-relaxed text-slate-500">
+          <p className="text-[11px] leading-relaxed text-slate-600">
             A fresh idempotency key is created for this attempt, so a retry cannot run the same
             split twice.
           </p>
@@ -1201,7 +1043,7 @@ function PreviewPanel({ preview }: { preview: Preview }) {
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
-          <p className="text-[11px] font-medium text-slate-500">Salary</p>
+          <p className="text-[11px] font-medium text-slate-600">Salary</p>
           <p className="mt-1 text-base font-semibold tracking-tight text-slate-900">
             {formatKobo(preview.grossKobo)}
           </p>
@@ -1213,7 +1055,7 @@ function PreviewPanel({ preview }: { preview: Preview }) {
           </p>
         </div>
         <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3">
-          <p className="text-[11px] font-medium text-slate-500">Left in collection</p>
+          <p className="text-[11px] font-medium text-slate-600">Left in collection</p>
           <p className="mt-1 text-base font-semibold tracking-tight text-slate-900">
             {formatKobo(preview.remainderKobo)}
           </p>
@@ -1224,7 +1066,7 @@ function PreviewPanel({ preview }: { preview: Preview }) {
         <table className="w-full text-left text-xs">
           <caption className="sr-only">Preview of each rule share for this salary</caption>
           <thead>
-            <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-500">
+            <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-600">
               <th scope="col" className="py-2 pr-3 font-medium">Rule</th>
               <th scope="col" className="py-2 pr-3 font-medium">Destination</th>
               <th scope="col" className="py-2 pr-3 font-medium">Amount</th>
@@ -1236,7 +1078,7 @@ function PreviewPanel({ preview }: { preview: Preview }) {
               <tr key={`${line.ruleId}-${String(index)}`}>
                 <td className="py-2.5 pr-3">
                   <span className="font-medium text-slate-800">{line.ruleName}</span>
-                  <span className="mt-0.5 block text-[11px] text-slate-400">
+                  <span className="mt-0.5 block text-[11px] text-slate-600">
                     Priority {line.priority} · {line.kind === 'FIXED' ? 'Fixed' : 'Percent'}
                   </span>
                 </td>
@@ -1256,7 +1098,7 @@ function PreviewPanel({ preview }: { preview: Preview }) {
                     {statusLabel(line.status)}
                   </Badge>
                   {line.skipReason ? (
-                    <span className="mt-0.5 block text-[11px] text-slate-500">{line.skipReason}</span>
+                    <span className="mt-0.5 block text-[11px] text-slate-600">{line.skipReason}</span>
                   ) : null}
                 </td>
               </tr>
@@ -1279,7 +1121,7 @@ function PreviewPanel({ preview }: { preview: Preview }) {
         </ul>
       ) : null}
 
-      <p className="text-[11px] text-slate-500">
+      <p className="text-[11px] text-slate-600">
         Preview only. Amounts are calculated in whole kobo, then shown in Naira.
       </p>
     </div>

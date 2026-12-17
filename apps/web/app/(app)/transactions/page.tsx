@@ -215,7 +215,7 @@ export default function TransactionsPage() {
           <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">Transaction &amp; Splits History</h2>
-              <p className="mt-0.5 text-xs text-slate-400">
+              <p className="mt-0.5 text-xs text-slate-600">
                 Filters apply on the server. Statements download for the same date range.
               </p>
             </div>
@@ -295,7 +295,7 @@ export default function TransactionsPage() {
               <div className="relative">
                 <Search
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600"
                 />
                 <Input
                   id="tx-search"
@@ -313,7 +313,7 @@ export default function TransactionsPage() {
               <Button variant="ghost" size="sm" onClick={clearFilters}>
                 <FilterX aria-hidden="true" className="h-3.5 w-3.5" /> Clear filters
               </Button>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-slate-600">
                 Filters are active. Clear them to see the full feed.
               </span>
             </div>
@@ -348,7 +348,7 @@ export default function TransactionsPage() {
           />
         )}
 
-        <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-100 px-5 py-4 text-xs text-slate-500 sm:flex-row">
+        <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-100 px-5 py-4 text-xs text-slate-600 sm:flex-row">
           <p aria-live="polite">
             Showing {filtered.length} {filtered.length === 1 ? 'entry' : 'entries'}
             {query.hasNextPage ? ' · more available' : ''}
@@ -368,7 +368,7 @@ export default function TransactionsPage() {
                   className={`grid h-7 w-7 place-items-center rounded-md text-[11px] font-medium ${
                     index === (query.data?.pages.length ?? 1) - 1
                       ? 'bg-[#0B1B29] text-white'
-                      : 'text-slate-500'
+                      : 'text-slate-600'
                   }`}
                 >
                   {index + 1}
@@ -385,7 +385,7 @@ export default function TransactionsPage() {
                 Load more
               </Button>
             ) : query.data && query.data.pages.length > 0 ? (
-              <span className="text-[11px] text-slate-400">End of feed</span>
+              <span className="text-[11px] text-slate-600">End of feed</span>
             ) : null}
           </div>
         </div>

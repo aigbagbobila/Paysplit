@@ -128,10 +128,10 @@ export default function SettingsPage() {
             <Card className="overflow-hidden">
               <div className="border-b border-slate-100 px-5 py-4">
                 <h2 id="account-settings-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <UserRound aria-hidden="true" className="h-4 w-4 text-[#2F9BEF]" />
+                  <UserRound aria-hidden="true" className="h-4 w-4 text-[#1C77BE]" />
                   Account details
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-xs text-slate-600">
                   The name and phone shown across PaySplit.
                 </p>
               </div>
@@ -188,7 +188,7 @@ export default function SettingsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                     <Link
                       href="/profile"
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#2188D8] hover:underline"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#155A94] hover:underline"
                     >
                       <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" /> Open profile and KYC
                     </Link>
@@ -203,7 +203,7 @@ export default function SettingsPage() {
 
           <Card className="p-5">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-[#2F9BEF]" />
+              <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-[#1C77BE]" />
               Shortcuts
             </h2>
             <ul className="mt-3 space-y-1.5 text-xs">
@@ -218,7 +218,7 @@ export default function SettingsPage() {
                     href={link.href}
                     className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2.5 font-medium text-slate-700 transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2"
                   >
-                    {link.label} <span aria-hidden="true" className="text-slate-400">→</span>
+                    {link.label} <span aria-hidden="true" className="text-slate-600">→</span>
                   </Link>
                 </li>
               ))}
@@ -230,10 +230,10 @@ export default function SettingsPage() {
           <Card className="overflow-hidden">
             <div className="border-b border-slate-100 px-5 py-4">
               <h2 id="notification-settings-heading" className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                <BellRing aria-hidden="true" className="h-4 w-4 text-[#2F9BEF]" />
+                <BellRing aria-hidden="true" className="h-4 w-4 text-[#1C77BE]" />
                 Notification preferences
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-slate-600">
                 Choose which events create an in-app notification. Email uses the same choices,
                 and its master switch is below.
               </p>
@@ -258,7 +258,7 @@ export default function SettingsPage() {
                   <li key={row.key} className="flex items-start justify-between gap-4 px-5 py-3.5">
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-800">{row.label}</p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-slate-500">{row.detail}</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{row.detail}</p>
                     </div>
                     <Toggle
                       checked={prefs[row.key]}
@@ -271,10 +271,10 @@ export default function SettingsPage() {
                 <li className="flex items-start justify-between gap-4 bg-slate-50/60 px-5 py-3.5">
                   <div className="min-w-0">
                     <p className="flex items-center gap-1.5 text-sm font-medium text-slate-800">
-                      <Mail aria-hidden="true" className="h-3.5 w-3.5 text-slate-500" />
+                      <Mail aria-hidden="true" className="h-3.5 w-3.5 text-slate-600" />
                       Email notifications
                     </p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+                    <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                       Send an email for the events above. Turn off to keep updates in-app only.
                     </p>
                   </div>
@@ -287,8 +287,8 @@ export default function SettingsPage() {
                 </li>
               </ul>
             )}
-            <div className="flex items-center gap-2 border-t border-slate-100 px-5 py-3 text-[11px] text-slate-500">
-              <Check aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600" />
+            <div className="flex items-center gap-2 border-t border-slate-100 px-5 py-3 text-[11px] text-slate-600">
+              <Check aria-hidden="true" className="h-3.5 w-3.5 text-emerald-700" />
               Changes save as soon as you flip a switch.
             </div>
           </Card>

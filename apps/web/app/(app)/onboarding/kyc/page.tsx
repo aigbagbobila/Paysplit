@@ -256,7 +256,7 @@ export default function KycPage() {
         <Card className="overflow-hidden p-6 text-center sm:p-10">
           <div
             className={`mx-auto grid h-20 w-20 place-items-center rounded-full ${
-              verified ? 'bg-emerald-50 text-emerald-600' : 'bg-rose-50 text-rose-600'
+              verified ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-600'
             }`}
           >
             {verified ? <BadgeCheck className="h-10 w-10" /> : <ShieldCheck className="h-10 w-10" />}
@@ -264,7 +264,7 @@ export default function KycPage() {
           <h2 className="mt-5 text-2xl font-semibold tracking-tight text-slate-900">
             {verified ? 'Identity Verified' : 'Verification not passed'}
           </h2>
-          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-500">
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">
             {verified
               ? `Thank you, ${name}. Your identity has been confirmed and payouts are now enabled.`
               : result.failureReason === 'LIVENESS_FAILED'
@@ -288,9 +288,9 @@ export default function KycPage() {
                   { icon: Sparkles, title: 'Secure Transfers Enabled', body: 'Beneficiary payouts are unlocked.' },
                 ].map((item) => (
                   <div key={item.title} className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5">
-                    <item.icon aria-hidden="true" className="h-4 w-4 text-[#2F9BEF]" />
+                    <item.icon aria-hidden="true" className="h-4 w-4 text-[#1C77BE]" />
                     <p className="mt-2 text-xs font-semibold text-slate-800">{item.title}</p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">{item.body}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-600">{item.body}</p>
                   </div>
                 ))}
               </div>
@@ -308,7 +308,7 @@ export default function KycPage() {
               <div className="mt-7 flex flex-col justify-center gap-2 sm:flex-row">
                 <Link
                   href="/dashboard"
-                  className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#2F9BEF] px-5 text-sm font-medium text-white transition hover:bg-[#2188D8]"
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#1C77BE] px-5 text-sm font-medium text-white transition hover:bg-[#165F9C]"
                 >
                   Continue to Dashboard <ArrowRight className="h-4 w-4" />
                 </Link>
@@ -374,26 +374,26 @@ export default function KycPage() {
           <div className="p-6 sm:p-8">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
-                <div className="grid h-9 w-9 place-items-center rounded-lg bg-sky-50 text-[#2F9BEF]">
+                <div className="grid h-9 w-9 place-items-center rounded-lg bg-sky-50 text-[#1C77BE]">
                   <CreditCard className="h-4 w-4" />
                 </div>
                 <h3 className="mt-3 text-sm font-semibold text-slate-900">Your government ID</h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
                   Have your BVN or NIN handy. We only keep the last four digits and the verification result.
                 </p>
               </div>
               <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
-                <div className="grid h-9 w-9 place-items-center rounded-lg bg-sky-50 text-[#2F9BEF]">
+                <div className="grid h-9 w-9 place-items-center rounded-lg bg-sky-50 text-[#1C77BE]">
                   <Fingerprint className="h-4 w-4" />
                 </div>
                 <h3 className="mt-3 text-sm font-semibold text-slate-900">A quick selfie</h3>
-                <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
                   Find a well-lit spot, remove glasses or hats, and look straight at the camera.
                 </p>
               </div>
             </div>
             <div className="mt-6 flex flex-col-reverse items-center justify-between gap-3 border-t border-slate-100 pt-5 sm:flex-row">
-              <p className="text-center text-[11px] text-slate-400 sm:text-left">
+              <p className="text-center text-[11px] text-slate-600 sm:text-left">
                 Identity checks are provided by Dojah in sandbox mode.
               </p>
               <Button onClick={() => setStep('location')}>
@@ -417,13 +417,13 @@ export default function KycPage() {
         <Card className="p-6 sm:p-8">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-medium text-[#2F9BEF]">Step 1 of 3</p>
+              <p className="text-xs font-medium text-[#1C77BE]">Step 1 of 3</p>
               <h2 className="mt-1 text-xl font-semibold text-slate-900">Verification region</h2>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="mt-1 text-sm text-slate-600">
                 Choose where your identity is registered. This helps match your ID record.
               </p>
             </div>
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-50 text-[#2F9BEF]">
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-50 text-[#1C77BE]">
               <UserCheck className="h-5 w-5" />
             </span>
           </div>
@@ -448,10 +448,10 @@ export default function KycPage() {
               aria-disabled="true"
               className="rounded-xl border border-slate-200 bg-slate-50/70 p-4"
             >
-              <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-500">
+              <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-600">
                 International ID <Badge tone="neutral">Not supported yet</Badge>
               </p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              <p className="mt-1 text-xs leading-relaxed text-slate-600">
                 {unsupported.length > 0
                   ? `${unsupported.map((item) => item.label).join(' and ')} checks need a different provider flow. Use BVN or NIN for now.`
                   : 'Passport and driver’s licence checks are not available yet. Use BVN or NIN for now.'}
@@ -540,11 +540,11 @@ export default function KycPage() {
         <Card className="p-6 sm:p-8">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-medium text-[#2F9BEF]">Step 2 of 3</p>
+              <p className="text-xs font-medium text-[#1C77BE]">Step 2 of 3</p>
               <h2 className="mt-1 text-xl font-semibold text-slate-900">Verify your identity</h2>
-              <p className="mt-1 text-sm text-slate-500">Select an ID type and enter the number exactly as registered.</p>
+              <p className="mt-1 text-sm text-slate-600">Select an ID type and enter the number exactly as registered.</p>
             </div>
-            <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-50 text-[#2F9BEF]">
+            <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-50 text-[#1C77BE]">
               <CreditCard className="h-5 w-5" />
             </span>
           </div>
@@ -570,14 +570,14 @@ export default function KycPage() {
                 >
                   <span
                     className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs font-bold ${
-                      idType === option ? 'bg-[#2F9BEF] text-white' : 'bg-slate-100 text-slate-600'
+                      idType === option ? 'bg-[#1C77BE] text-white' : 'bg-slate-100 text-slate-600'
                     }`}
                   >
                     {option === 'BVN' ? 'B' : 'N'}
                   </span>
                   <span>
                     <span className="block text-sm font-semibold text-slate-900">{option}</span>
-                    <span className="mt-0.5 block text-xs text-slate-500">
+                    <span className="mt-0.5 block text-xs text-slate-600">
                       {item?.label ?? ID_META[option].label}
                     </span>
                   </span>
@@ -594,13 +594,13 @@ export default function KycPage() {
                   <span
                     key={item.idType}
                     title={item.reason}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-400"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-slate-600"
                   >
                     {item.label} <Badge tone="neutral">Unsupported</Badge>
                   </span>
                 ))}
               </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+              <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
                 Passport and driver&apos;s licence checks need a different provider flow. Use BVN or NIN for now.
               </p>
             </div>
@@ -649,13 +649,13 @@ export default function KycPage() {
       <Card className="p-6 sm:p-8">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-medium text-[#2F9BEF]">Step 3 of 3</p>
+            <p className="text-xs font-medium text-[#1C77BE]">Step 3 of 3</p>
             <h2 className="mt-1 text-xl font-semibold text-slate-900">Liveness selfie</h2>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-slate-600">
               We compare a quick selfie with your {meta.short} record to confirm it&apos;s really you.
             </p>
           </div>
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-50 text-[#2F9BEF]">
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-sky-50 text-[#1C77BE]">
             <Camera className="h-5 w-5" />
           </span>
         </div>
@@ -683,11 +683,11 @@ export default function KycPage() {
                 </>
               ) : (
                 <div className="p-6 text-center">
-                  <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-white text-[#2F9BEF] shadow-sm">
+                  <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-white text-[#1C77BE] shadow-sm">
                     <Camera className="h-6 w-6" />
                   </div>
                   <p className="mt-3 text-sm font-medium text-slate-800">Take or upload a clear selfie</p>
-                  <p className="mt-1 text-xs text-slate-500">JPEG, PNG or WebP up to 5 MB</p>
+                  <p className="mt-1 text-xs text-slate-600">JPEG, PNG or WebP up to 5 MB</p>
                   <Button className="mt-4" variant="outline" onClick={() => fileRef.current?.click()}>
                     <Upload aria-hidden="true" className="h-4 w-4" /> Choose selfie
                   </Button>
@@ -724,7 +724,7 @@ export default function KycPage() {
                   'Avoid strong backlight or filters',
                 ].map((tip) => (
                   <li key={tip} className="flex gap-2">
-                    <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <Check aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />
                     {tip}
                   </li>
                 ))}

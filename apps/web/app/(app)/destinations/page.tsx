@@ -237,7 +237,7 @@ function DestinationsContent() {
                         </div>
 
                         <div className="mt-7 flex items-center justify-between border-t border-slate-900/5 pt-3 text-[11px]">
-                          <span className="text-slate-500">Created: {formatDate(wallet.createdAt)}</span>
+                          <span className="text-slate-600">Created: {formatDate(wallet.createdAt)}</span>
                           <Link
                             href={`/destinations/wallets/${wallet.id}`}
                             className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-slate-950"
@@ -255,10 +255,10 @@ function DestinationsContent() {
                     <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div>
                         <h2 className="text-sm font-semibold text-slate-900">All Wallet Activity</h2>
-                        <p className="mt-0.5 text-xs text-slate-400">Allocations into your wallets and moves back.</p>
+                        <p className="mt-0.5 text-xs text-slate-600">Allocations into your wallets and moves back.</p>
                       </div>
                       <div className="relative">
-                        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-600" />
                         <input
                           value={walletSearch}
                           onChange={(event) => setWalletSearch(event.target.value)}
@@ -316,13 +316,13 @@ function DestinationsContent() {
                 <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900">All Beneficiary</h2>
-                    <p className="mt-0.5 text-xs text-slate-400">
+                    <p className="mt-0.5 text-xs text-slate-600">
                       {filteredBeneficiaries.length} of {beneficiaries.length} recipients
                     </p>
                   </div>
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <div className="relative">
-                      <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                      <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-600" />
                       <input
                         value={beneficiarySearch}
                         onChange={(event) => setBeneficiarySearch(event.target.value)}
@@ -347,7 +347,7 @@ function DestinationsContent() {
                 <div className="overflow-x-auto scrollbar-thin rounded-xl border border-slate-100">
                   <table className="w-full min-w-[760px] border-collapse text-left">
                     <thead>
-                      <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-500">
+                      <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-600">
                         <th className="px-4 py-3">Recipient / Entity</th>
                         <th className="px-4 py-3">Bank Name</th>
                         <th className="px-4 py-3">Account Number</th>
@@ -365,12 +365,12 @@ function DestinationsContent() {
                           <tr key={beneficiary.id} className="border-b border-slate-100/80 last:border-0 hover:bg-slate-50/60">
                             <td className="px-4 py-3.5">
                               <div className="flex items-center gap-2.5">
-                                <span className="grid h-8 w-8 place-items-center rounded-full bg-sky-50 text-xs font-semibold text-[#2188D8]">
+                                <span className="grid h-8 w-8 place-items-center rounded-full bg-sky-50 text-xs font-semibold text-[#155A94]">
                                   {beneficiary.label.slice(0, 1).toUpperCase()}
                                 </span>
                                 <div>
                                   <p className="text-sm font-medium text-slate-800">{beneficiary.label}</p>
-                                  <p className="text-[10px] text-slate-400">{beneficiary.resolvedAccountName}</p>
+                                  <p className="text-[10px] text-slate-600">{beneficiary.resolvedAccountName}</p>
                                 </div>
                               </div>
                             </td>
@@ -389,7 +389,7 @@ function DestinationsContent() {
                                 <Link
                                   href={`/destinations/beneficiaries/${beneficiary.id}`}
                                   aria-label={`View ${beneficiary.label}`}
-                                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                  className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-700"
                                 >
                                   <Eye className="h-4 w-4" />
                                 </Link>
@@ -400,7 +400,7 @@ function DestinationsContent() {
                                     setEditingBeneficiary(beneficiary);
                                     setBeneficiaryDialogOpen(true);
                                   }}
-                                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                  className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-slate-700"
                                 >
                                   <Pencil className="h-4 w-4" />
                                 </button>

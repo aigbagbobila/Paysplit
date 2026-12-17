@@ -418,10 +418,10 @@ export function SalarySetupDialog({
                     <span
                       className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
                         isDone
-                          ? 'bg-emerald-50 text-emerald-600'
+                          ? 'bg-emerald-50 text-emerald-700'
                           : isCurrent
-                            ? 'bg-[#2F9BEF] text-white'
-                            : 'bg-slate-100 text-slate-500'
+                            ? 'bg-[#1C77BE] text-white'
+                            : 'bg-slate-100 text-slate-600'
                       }`}
                     >
                       {isDone ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : <Icon aria-hidden="true" className="h-3.5 w-3.5" />}
@@ -431,7 +431,7 @@ export function SalarySetupDialog({
                         {index + 1}. {item.label}
                         {isDone ? <span className="sr-only"> (done)</span> : null}
                       </span>
-                      <span className="mt-0.5 block text-[11px] text-slate-400">{item.hint}</span>
+                      <span className="mt-0.5 block text-[11px] text-slate-600">{item.hint}</span>
                     </span>
                   </button>
                 </li>
@@ -450,7 +450,7 @@ export function SalarySetupDialog({
               }}
             >
               <h3 className="text-sm font-semibold text-slate-900">Income</h3>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Tell us where your salary comes from and when you expect it.
               </p>
               <div className="mt-4 space-y-4">
@@ -508,7 +508,7 @@ export function SalarySetupDialog({
               <h3 className="text-sm font-semibold text-slate-900">
                 {wallets.length > 0 ? 'Add another wallet' : 'Create your first wallet'}
               </h3>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Wallets hold the shares that stay inside PaySplit, such as rent or an emergency fund.
               </p>
               {wallets.length > 0 ? (
@@ -519,7 +519,7 @@ export function SalarySetupDialog({
                       className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50/60 px-3 py-2 text-xs"
                     >
                       <span className="truncate font-medium text-slate-800">{wallet.name}</span>
-                      <span className="text-slate-500">{formatKobo(wallet.balanceKobo)}</span>
+                      <span className="text-slate-600">{formatKobo(wallet.balanceKobo)}</span>
                     </li>
                   ))}
                 </ul>
@@ -613,7 +613,7 @@ export function SalarySetupDialog({
               <h3 className="text-sm font-semibold text-slate-900">
                 {beneficiaries.length > 0 ? 'Add another recipient' : 'Add your first recipient'}
               </h3>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Recipients get paid through HePaid (test mode). We check the account name live
                 with the bank before saving.
               </p>
@@ -626,7 +626,7 @@ export function SalarySetupDialog({
                     >
                       <span className="min-w-0 truncate">
                         <span className="font-medium text-slate-800">{beneficiary.label}</span>{' '}
-                        <span className="text-slate-500">
+                        <span className="text-slate-600">
                           {beneficiary.bankName} {beneficiary.maskedAccountNumber}
                         </span>
                       </span>
@@ -745,7 +745,7 @@ export function SalarySetupDialog({
           {step === 'rule' ? (
             <div>
               <h3 className="text-sm font-semibold text-slate-900">First split rule</h3>
-              <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
+              <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Choose how the first share of your salary is split. You can add more rules later.
               </p>
               {rules.length > 0 ? (
@@ -759,7 +759,7 @@ export function SalarySetupDialog({
                         <span className="font-medium text-slate-800">
                           {rule.priority}. {rule.name}
                         </span>
-                        <span className="text-slate-500">
+                        <span className="text-slate-600">
                           {rule.kind === 'FIXED'
                             ? formatKobo(rule.fixedAmountKobo ?? '0')
                             : percentFromBps(rule.percentBps)}
@@ -767,9 +767,9 @@ export function SalarySetupDialog({
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-3 text-xs text-slate-500">
+                  <p className="mt-3 text-xs text-slate-600">
                     Rules already exist. Manage or add more on the{' '}
-                    <Link href="/split-rules" className="font-medium text-[#2F9BEF] hover:underline">
+                    <Link href="/split-rules" className="font-medium text-[#1C77BE] hover:underline">
                       Split Rules
                     </Link>{' '}
                     page.
@@ -893,13 +893,13 @@ export function SalarySetupDialog({
           ) : null}
         </div>
       </div>
-      <p className="mt-4 flex items-center justify-between text-[11px] text-slate-500">
+      <p className="mt-4 flex items-center justify-between text-[11px] text-slate-600">
         <span>
           Step {stepIndex + 1} of {STEPS.length}
         </span>
         <button
           type="button"
-          className="rounded font-medium text-slate-500 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2"
+          className="rounded font-medium text-slate-600 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 focus-visible:ring-offset-2"
           disabled={busy}
           onClick={onClose}
         >

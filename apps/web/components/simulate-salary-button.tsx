@@ -155,7 +155,7 @@ export function SimulateSalaryButton({
             />
           </Field>
 
-          <p className="text-[11px] leading-relaxed text-slate-500">
+          <p className="text-[11px] leading-relaxed text-slate-600">
             A new synthetic reference is created for each simulation, so repeat runs act like new
             salary credits. Do not use this with real customer data.
           </p>

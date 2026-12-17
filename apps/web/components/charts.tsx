@@ -35,17 +35,17 @@ export function SalaryFlowChart({ dashboard }: { dashboard: Dashboard }) {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-medium text-slate-500">Cash Flow</p>
+          <p className="text-xs font-medium text-slate-600">Cash Flow</p>
           <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
             {formatKobo(dashboard.cashFlow.last30Days.inflowKobo)}
           </p>
-          <p className="mt-0.5 text-[11px] text-slate-400">
+          <p className="mt-0.5 text-[11px] text-slate-600">
             Inflow last 30 days · Net {formatKobo(dashboard.cashFlow.last30Days.netKobo)}
           </p>
         </div>
-        <div className="flex items-center gap-4 text-[11px] text-slate-500">
+        <div className="flex items-center gap-4 text-[11px] text-slate-600">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#2F9BEF]" /> Salary in
+            <span className="h-2 w-2 rounded-full bg-[#1C77BE]" /> Salary in
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-[#0B1B29]" /> Allocated out
@@ -85,14 +85,14 @@ export function SalaryFlowChart({ dashboard }: { dashboard: Dashboard }) {
                     ) : null}
                   </div>
                 </div>
-                <span className="mt-2 truncate text-center text-[10px] text-slate-400">{point.label}</span>
+                <span className="mt-2 truncate text-center text-[10px] text-slate-600">{point.label}</span>
               </div>
             );
           })}
         </div>
       </div>
       {dashboard.cashFlow.last90Days ? (
-        <p className="mt-4 text-[11px] text-slate-400">
+        <p className="mt-4 text-[11px] text-slate-600">
           90-day inflow {formatKobo(dashboard.cashFlow.last90Days.inflowKobo)} · outflow{' '}
           {formatKobo(dashboard.cashFlow.last90Days.outflowKobo)}
         </p>
@@ -109,7 +109,7 @@ export function PartitionDonut({ dashboard }: { dashboard: Dashboard }) {
     return (
       <div className="flex h-[260px] flex-col items-center justify-center text-center">
         <div className="h-28 w-28 rounded-full border-[12px] border-slate-100" />
-        <p className="mt-4 text-xs text-slate-400">Your partition appears after the first salary split.</p>
+        <p className="mt-4 text-xs text-slate-600">Your partition appears after the first salary split.</p>
       </div>
     );
   }
@@ -155,9 +155,9 @@ export function PartitionDonut({ dashboard }: { dashboard: Dashboard }) {
           </svg>
           <div className="absolute inset-0 grid place-items-center text-center">
             <div>
-              <p className="text-[10px] text-slate-400">Total salary</p>
+              <p className="text-[10px] text-slate-600">Total salary</p>
               <p className="text-base font-semibold text-slate-900">{formatKobo(distribution.grossKobo)}</p>
-              <p className="text-[10px] text-slate-400">{formatDayMonth(distribution.occurredAt)}</p>
+              <p className="text-[10px] text-slate-600">{formatDayMonth(distribution.occurredAt)}</p>
             </div>
           </div>
         </div>

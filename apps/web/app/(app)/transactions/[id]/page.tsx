@@ -107,7 +107,7 @@ export default function TransactionDetailPage() {
       <div className="grid gap-5 lg:grid-cols-[1fr_1.25fr]">
         <Card className="p-5 sm:p-6">
           <div className="text-center">
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600">
               {transaction.direction === 'CREDIT' ? 'Total Received Amount' : 'Total Disbursed Amount'}
             </p>
             <p className="mt-2 text-4xl font-semibold tracking-tight text-slate-900">
@@ -127,7 +127,7 @@ export default function TransactionDetailPage() {
               ['Description', transaction.description],
             ].map(([label, value]) => (
               <div key={label} className="flex items-start justify-between gap-6 py-3.5">
-                <dt className="text-xs text-slate-500">{label}</dt>
+                <dt className="text-xs text-slate-600">{label}</dt>
                 <dd className="max-w-[240px] break-words text-right text-xs font-medium text-slate-800">
                   {value}
                 </dd>
@@ -165,16 +165,16 @@ export default function TransactionDetailPage() {
           <Card className="p-5 sm:p-6">
             <h2 className="text-sm font-semibold text-slate-900">Timeline</h2>
             {timeline.length === 0 ? (
-              <p className="mt-3 text-xs text-slate-400">No timeline events recorded.</p>
+              <p className="mt-3 text-xs text-slate-600">No timeline events recorded.</p>
             ) : (
               <ol className="mt-4 space-y-4">
                 {timeline.map((event, index) => (
                   <li key={`${event.status}-${String(index)}`} className="flex gap-3">
-                    <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-[#2F9BEF] ring-4 ring-sky-50" />
+                    <span className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full bg-[#1C77BE] ring-4 ring-sky-50" />
                     <div>
                       <p className="text-sm font-medium text-slate-800">{statusLabel(event.status)}</p>
-                      <p className="mt-0.5 text-xs text-slate-400">{formatDateTime(event.at)}</p>
-                      {event.note ? <p className="mt-1 text-xs text-slate-500">{event.note}</p> : null}
+                      <p className="mt-0.5 text-xs text-slate-600">{formatDateTime(event.at)}</p>
+                      {event.note ? <p className="mt-1 text-xs text-slate-600">{event.note}</p> : null}
                     </div>
                   </li>
                 ))}
@@ -188,20 +188,20 @@ export default function TransactionDetailPage() {
               <Badge tone="info">{ledgerEntries.length} entries</Badge>
             </div>
             {ledgerEntries.length === 0 ? (
-              <p className="mt-3 text-xs text-slate-400">No ledger entries linked to this transaction.</p>
+              <p className="mt-3 text-xs text-slate-600">No ledger entries linked to this transaction.</p>
             ) : (
               <div className="mt-4 space-y-3">
                 {ledgerEntries.map((entry) => (
                   <div key={entry.id} className="rounded-xl border border-slate-100 bg-slate-50/60 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Badge tone="info">{titleCase(entry.kind)}</Badge>
-                      <span className="font-mono text-[10px] text-slate-400">{entry.reference}</span>
+                      <span className="font-mono text-[10px] text-slate-600">{entry.reference}</span>
                     </div>
-                    <p className="mt-1 text-[11px] text-slate-400">{formatDateTime(entry.occurredAt)}</p>
+                    <p className="mt-1 text-[11px] text-slate-600">{formatDateTime(entry.occurredAt)}</p>
                     <div className="mt-3 space-y-1.5">
                       {entry.lines.map((line, index) => (
                         <div key={`${entry.id}-${String(index)}`} className="flex justify-between gap-4 text-xs">
-                          <span className="truncate font-mono text-[11px] text-slate-500">{line.accountCode}</span>
+                          <span className="truncate font-mono text-[11px] text-slate-600">{line.accountCode}</span>
                           <span className="whitespace-nowrap font-medium text-slate-800">
                             {line.direction === 'DEBIT' ? 'Debit' : 'Credit'} {formatKobo(line.amountKobo)}
                           </span>

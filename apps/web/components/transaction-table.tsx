@@ -9,20 +9,20 @@ import { Badge, EmptyState, Skeleton } from './ui';
 export function TransactionIcon({ type }: { type: Transaction['type'] }) {
   if (type === 'PAY_IN') {
     return (
-      <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-50 text-emerald-600">
+      <span className="grid h-6 w-6 place-items-center rounded-full bg-emerald-50 text-emerald-700">
         <ArrowDownLeft aria-hidden="true" className="h-3.5 w-3.5" />
       </span>
     );
   }
   if (type === 'SAVINGS_ALLOCATION') {
     return (
-      <span className="grid h-6 w-6 place-items-center rounded-full bg-sky-50 text-[#2F9BEF]">
+      <span className="grid h-6 w-6 place-items-center rounded-full bg-sky-50 text-[#1C77BE]">
         <Wallet aria-hidden="true" className="h-3.5 w-3.5" />
       </span>
     );
   }
   return (
-    <span className="grid h-6 w-6 place-items-center rounded-full bg-rose-50 text-rose-500">
+    <span className="grid h-6 w-6 place-items-center rounded-full bg-rose-50 text-rose-700">
       <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
     </span>
   );
@@ -41,10 +41,10 @@ export function TransactionAmount({ transaction }: { transaction: Transaction })
       className={cn(
         'whitespace-nowrap text-sm font-semibold tabular-nums',
         credit
-          ? 'text-emerald-600'
+          ? 'text-emerald-700'
           : transaction.type === 'SAVINGS_ALLOCATION'
-            ? 'text-[#2F9BEF]'
-            : 'text-rose-500',
+            ? 'text-[#1C77BE]'
+            : 'text-rose-700',
       )}
     >
       {credit ? '+' : '-'}
@@ -110,7 +110,7 @@ export function TransactionTable({
     <div className="overflow-x-auto scrollbar-thin">
       <table className="w-full min-w-[820px] border-collapse text-left">
         <thead>
-          <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-500">
+          <tr className="border-b border-slate-100 text-[11px] font-medium text-slate-600">
             {selectable ? (
               <th className="w-10 px-4 py-3">
                 <input
@@ -118,7 +118,7 @@ export function TransactionTable({
                   aria-label="Select all transactions"
                   checked={allSelected}
                   onChange={onToggleAll}
-                  className="h-4 w-4 rounded border-slate-300 text-[#2F9BEF] focus:ring-[#2F9BEF]"
+                  className="h-4 w-4 rounded border-slate-300 text-[#1C77BE] focus:ring-[#1C77BE]"
                 />
               </th>
             ) : null}
@@ -154,7 +154,7 @@ export function TransactionTable({
                       checked={selectedIds?.has(item.id) ?? false}
                       onChange={() => onToggleRow?.(item.id)}
                       onClick={(event) => event.stopPropagation()}
-                      className="h-4 w-4 rounded border-slate-300 text-[#2F9BEF] focus:ring-[#2F9BEF]"
+                      className="h-4 w-4 rounded border-slate-300 text-[#1C77BE] focus:ring-[#1C77BE]"
                     />
                   </td>
                 ) : null}
@@ -176,7 +176,7 @@ export function TransactionTable({
                     {category}
                   </span>
                 </td>
-                <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-500">
+                <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600">
                   {formatDateTime(item.occurredAt)}
                 </td>
                 <td className="px-4 py-3.5">
@@ -190,7 +190,7 @@ export function TransactionTable({
                     type="button"
                     aria-label={`Open details for ${destinationName}`}
                     onClick={() => onOpen(item)}
-                    className="rounded-md p-1.5 text-slate-300 transition group-hover:text-slate-500 hover:bg-slate-100"
+                    className="rounded-md p-1.5 text-slate-300 transition group-hover:text-slate-600 hover:bg-slate-100"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </button>

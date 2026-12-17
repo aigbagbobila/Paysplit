@@ -176,7 +176,7 @@ export function BeneficiaryDialog({
             {resolved ? (
               <p className="text-xs font-medium text-emerald-700">✓ {resolved}</p>
             ) : (
-              <p className="text-[11px] leading-relaxed text-slate-500">
+              <p className="text-[11px] leading-relaxed text-slate-600">
                 Account names are resolved with HePaid when you save. Only the last four digits are shown afterwards.
               </p>
             )}
