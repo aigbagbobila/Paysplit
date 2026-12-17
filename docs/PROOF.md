@@ -1,6 +1,6 @@
 # Verification & Proof Log
 
-Last updated: 2026-12-15. Test mode only — no real money moves.
+Last updated: 2026-12-17. Test mode only — no real money moves.
 
 This file records what has **actually been executed** in this repo versus what is **blocked**
 by missing credentials/external accounts. Nothing below is claimed without a command that
@@ -72,11 +72,20 @@ both remain safe behind PgBouncer transaction mode; none needs the direct URL.
 
 ```bash
 pnpm --filter @paysplit/api test
+pnpm --filter @paysplit/shared test
+pnpm --filter @paysplit/web test
 ```
 
-Observed (2026-12-16): **30 test files passed, 166 tests passed** (plus one remote-only race
-file skipped locally unless `REMOTE_TEST_DATABASE_URL` is set; CI runs it against a Postgres
-service, and it passed against Neon's pooled URL).
+Observed (2026-12-17):
+
+- API: **30 test files passed, 166 tests passed** (plus one remote-only race file skipped
+  locally unless `REMOTE_TEST_DATABASE_URL` is set; CI runs it against a Postgres service, and
+  it passed against Neon's pooled URL).
+- Shared: **3 test files passed, 31 tests passed**.
+- Web unit: **2 test files passed, 19 tests passed**.
+- Playwright e2e and axe checks (`pnpm --filter @paysplit/web test:e2e`, commit `2997ac4`):
+  pass against the stateful mocked API (`apps/web/e2e/mock-api.ts`). The live-API browser pass
+  is still pending deployment.
 
 Executed coverage highlights:
 
@@ -153,14 +162,14 @@ pnpm --filter @paysplit/api-client typecheck
 Observed: 35 paths exported to `packages/api-client/openapi.json`, generated operation map
 written to `packages/api-client/src/generated.ts`, and the typed client passes strict typecheck.
 CI regenerates these files and runs `git diff --exit-code -- packages/api-client` so stale
-output fails the build. The package is not yet consumed by a complete web UI because Stage C is
-blocked on Figma screenshots.
+output fails the build. The package is consumed by the Next.js web app in `apps/web`.
 
-## 4. Live provider/SMTP proof (BLOCKED in this environment)
+## 4. Live provider/SMTP proof (BLOCKED — credentials not present)
 
-No credentials were present (`HEPAID_SECRET_KEY`, `HEPAID_WEBHOOK_SECRET`, `DOJAH_APP_ID`,
-`DOJAH_SECRET_KEY`, `SMTP_*` absent; no `.env` file, only `.env.example`) and no public
-tunnel/Neon account was available. Therefore **no live provider call, signed provider webhook
+As of 2026-12-17 the local `.env` has real Neon connection URLs, but `HEPAID_SECRET_KEY`,
+`HEPAID_WEBHOOK_SECRET`, `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `SMTP_*`, Clerk and
+`INTERNAL_TICK_SECRET` still hold the `.env.example` placeholder values. There is no public
+tunnel or hosted service yet. Therefore **no live provider call, signed provider webhook
 delivery or real email has been executed here.** Do not treat the local HMAC test as a live
 delivery proof. **Any HePaid key or SMTP password previously exposed in chat/brief must be
 rotated before testing; never commit or paste replacement secrets.**
@@ -209,15 +218,37 @@ Expected live checklist once credentials are supplied (script + manual steps):
 
 ## 5. Blocked external items summary
 
-| Item                                                          | Status          | Why                                                                                                                                                                                     |
+| Item                                                          | Status          | Why / what is needed                                                                                                                                                                    |
 | ------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Provision free hosted Postgres (Neon) + run migrations there  | BLOCKED         | No Neon account/credentials in environment; local PGlite used instead. `verify:db` now accepts `VERIFY_DATABASE_URL`, and CI runs a two-connection race test against a Postgres service |
-| Live HePaid sandbox calls (banks/VA/resolve/transfer/balance) | BLOCKED         | Missing `HEPAID_*` test credentials                                                                                                                                                     |
-| Real signed HePaid webhook delivery via tunnel                | BLOCKED         | Missing credentials + no public tunnel                                                                                                                                                  |
-| Live Dojah NIN/BVN/liveness                                   | BLOCKED         | Missing `DOJAH_*` credentials/selfie                                                                                                                                                    |
-| Real SMTP email                                               | BLOCKED         | Missing `SMTP_*` credentials                                                                                                                                                            |
-| Stage C Next.js app to Figma                                  | BLOCKED/PARTIAL | Figma file not public and no MCP/screenshots; disk constrained. Typed client `@paysplit/api-client` and generated OpenAPI are ready; CI checks staleness                                |
+| Provision free hosted Postgres (Neon) + run migrations there  | PASS (2026-12-16) | Verified in §1.1; migrations, seed twice, `verify:db` 9/9, pooled race test and locks all passed on Neon                                                                                |
+| Next.js web app built and unit/e2e tested                     | PASS            | All pages exist; web unit tests and Playwright/axe against the mocked API pass (`2997ac4`)                                                                                                |
+| Render Blueprint deployment (API + web)                       | BLOCKED         | Blueprint and tick workflow are ready; needs Render dashboard apply and secrets (Stage 2)                                                                                               |
+| Live HePaid sandbox calls (banks/VA/resolve/transfer/balance) | BLOCKED         | `.env` has placeholder `HEPAID_SECRET_KEY` / `HEPAID_WEBHOOK_SECRET`; real test credentials needed                                                                                        |
+| Real signed HePaid webhook delivery to deployed API           | BLOCKED         | Needs deployed API URL + real webhook secret + Monnify Bank Simulator credit                                                                                                             |
+| Live Dojah NIN/BVN/liveness                                   | BLOCKED         | `.env` has placeholder `DOJAH_APP_ID` / `DOJAH_SECRET_KEY`; credentials and a sandbox selfie needed                                                                                      |
+| Real SMTP email                                               | BLOCKED         | `.env` has placeholder `SMTP_*`; real SMTP/ZeptoMail credentials needed                                                                                                                  |
+| Real-API browser pass with a fresh Clerk user                 | BLOCKED         | Needs deployed URLs and Clerk origins (Stage 4.2)                                                                                                                                       |
 
 No live proof result is fabricated. Re-run `pnpm verify:db`, the test suites and
 `pnpm proof:providers` after credentials are added and update this file with the observed
 sanitized outputs.
+
+## 6. Stage 1 docs and hygiene scan (executed 2026-12-17)
+
+- `git check-ignore -v .env` confirms `.env` is ignored by `.gitignore:10` and is not tracked.
+- Pattern scan of the working tree (excluding `.env`, `node_modules`, `.git`, lockfile and
+  local `review.md`) and of all git history (`git log --all -p`) for `hp_test_sk_`, `whsec_`,
+  `emailapikey`, `npg_`, `sk_test_`, `sk_live_`, `re_`, `SG.`, `AKIA`, Postgres URLs with
+  passwords and `SMTP_PASS=` found **no real secrets**. Only placeholders
+  (`hp_test_sk_replace_me`, `whsec_replace_me`), localhost/CI test fixtures (`paysplit:paysplit`,
+  `sk_test_abcd…`) and local PGlite test URLs appear. Masked results only; no values copied
+  into this file.
+- Exact-value check of the current `.env` against history and the working tree: only Neon URLs
+  are real; every provider, Clerk and SMTP key currently holds its `.env.example` placeholder.
+- Reviewed all 41 screenshots in commit `a474570` (32 unique images; the rest are duplicate
+  `-1` copies). They are UI design reference screenshots with fictional demo data (`Paul`, 
+  `Funke Adebayo`, `Talent Nation`, sample account numbers, lorem ipsum) and one incidental
+  blurred room view in a video-call thumbnail. No secrets, ID numbers, personal documents or
+  readable personal data. No history rewrite is needed.
+- Reminder: the HePaid key, SMTP password and Neon password that were exposed earlier in chat
+  must still be rotated before real provider proof.
