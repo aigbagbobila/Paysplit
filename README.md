@@ -3,19 +3,20 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: backend Stages A4 and B1–B8 implemented locally (profile/onboarding, KYC options,
-wallet targets, named rules, unified transactions, dashboard analytics, provider rate limiter,
-OpenAPI typed client and tests); Stage A live provider proof, hosted Neon verification and
-Stage C Figma-driven Next.js UI remain outstanding.** Test mode only — no real money moves.
-What has actually been executed versus blocked is recorded in [`docs/PROOF.md`](docs/PROOF.md).
-The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
+**Status: API and Next.js web app are built; Neon is verified; Playwright flows and axe
+accessibility checks pass against a mocked API.** The Render Blueprint (two web services, no
+cron; the GitHub Actions tick workflow calls `/internal/tick`) is ready but not yet deployed.
+Live provider proof (HePaid, Dojah, SMTP) is still outstanding. Test mode only — no real money
+moves. What has actually been executed versus blocked is recorded in
+[`docs/PROOF.md`](docs/PROOF.md). The design and provider contract are in
+[`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Stack
 
 | Layer           | Choice                                                                                                       |
 | --------------- | ------------------------------------------------------------------------------------------------------------ |
 | Monorepo        | pnpm workspaces, TypeScript strict                                                                           |
-| Web             | Next.js App Router, Tailwind, shadcn-style primitives, TanStack Query (Phase 1+)                             |
+| Web             | Next.js App Router, Clerk, Tailwind, shadcn-style primitives, TanStack Query                                  |
 | API             | NestJS REST, zod-validated env, OpenAPI at `/docs`                                                           |
 | DB              | PostgreSQL (Neon) + Prisma                                                                                   |
 | Queue/scheduler | Durable Postgres `jobs` table (`FOR UPDATE SKIP LOCKED`) + in-process worker, plus external `/internal/tick` |
@@ -32,13 +33,17 @@ and requires BVN/NIN before a virtual account can be reserved.
 
 ```
 apps/api          NestJS API, Prisma schema + migrations
-apps/web          Next.js front end (landing shell in Phase 0)
+apps/web          Next.js App Router web app (Clerk, TanStack Query, Playwright e2e)
 packages/shared   Money, split allocation, state machines (used by API, workers, tests)
 packages/api-client  Generated OpenAPI document + typed TS client for the web app
 docs/DESIGN.md    Provider contract, ERD, ledger, algorithm, plan
-docs/DEPLOYMENT.md  Neon + Render + Vercel deployment runbook
-docs/DEMO.md      Seeded demo and sandbox walkthrough
-render.yaml       Render web + cron blueprint
+docs/DEPLOYMENT.md  Neon + Render Blueprint + GitHub Actions tick runbook
+docs/TOOL_CHOICES.md  Every tool, platform and framework used, and why
+docs/DEMO_SCRIPT.md   Five-minute live demo script with click paths
+docs/REQUIREMENTS_CHECKLIST.md  Requirement to code/test/live evidence map
+docs/DEMO.md      Seeded demo and sandbox walkthrough (backend/curl)
+render.yaml       Render Blueprint: API + web web services, no cron
+.github/workflows/tick.yml  Scheduled keep-warm and /internal/tick caller
 scripts/          demo.sh, tick.sh
 ```
 
@@ -298,14 +303,20 @@ pnpm dev:web                  # http://localhost:3000
 
 ## Deployment and demo
 
-- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Neon, Render (`render.yaml`), Vercel, secrets,
-  migrations, HePaid webhook setup, cron for `/internal/tick`, smoke checks and rollback.
-- [`docs/DEMO.md`](docs/DEMO.md) — seeded walkthrough, real Monnify simulator flow and curl calls.
-- `scripts/demo.sh` and `scripts/tick.sh` — runnable helpers for a local demo and a cron tick.
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Neon, the Render Blueprint (API + web, no cron),
+  secrets, migrations, HePaid webhook setup, the GitHub Actions tick workflow, UptimeRobot and
+  smoke checks.
+- [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md) — five-minute web demo script with click paths.
+- [`docs/DEMO.md`](docs/DEMO.md) — seeded backend walkthrough, real Monnify simulator flow and
+  curl calls.
+- [`docs/TOOL_CHOICES.md`](docs/TOOL_CHOICES.md) — every tool and platform choice with trade-offs.
+- [`docs/REQUIREMENTS_CHECKLIST.md`](docs/REQUIREMENTS_CHECKLIST.md) — requirement to evidence map.
+- `scripts/demo.sh` and `scripts/tick.sh` — runnable helpers for a local demo and a tick.
 
 The API honours Render's `PORT`, binds `0.0.0.0`, and runs `prisma migrate deploy` (through
-`DIRECT_DATABASE_URL`) before starting. The blueprint schedules a five-minute tick; missing a tick
-is safe because the scheduler catches up from `nextRunAt`.
+`DIRECT_DATABASE_URL`) before starting. `.github/workflows/tick.yml` calls `/health` and
+`/internal/tick` every 10 minutes; missing a tick is safe because the scheduler catches up
+from `nextRunAt`.
 
 ## Environment variables (names only)
 
@@ -321,7 +332,8 @@ is safe because the scheduler catches up from `nextRunAt`.
 
 All are validated with zod at API boot; the process refuses to start on a missing or malformed
 value and never prints the value. `.env.example` contains placeholders only. Production secrets
-belong in the host dashboard (Vercel/Render), never in the repo.
+belong in the Render dashboard, never in the repo. The web service also reads `NEXT_PUBLIC_API_URL`
+and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` at build time.
 
 ## Money, ledger and idempotency (implemented in Phase 0)
 
@@ -338,11 +350,13 @@ belong in the host dashboard (Vercel/Render), never in the repo.
 
 ## Testing
 
-Current suite (`pnpm --filter @paysplit/api test`): **29 test files passed, 160 tests passed**
-(plus one remote-only race file skipped locally), and the shared package tests. CI also starts a
-real Postgres service, applies migrations, runs the
-`REMOTE_TEST_DATABASE_URL` two-connection race test and checks the generated API client is not
-stale.
+API suite (`pnpm --filter @paysplit/api test`): **30 test files passed, 166 tests passed**
+(plus one remote-only race file skipped locally). Shared package: **3 test files, 31 tests**.
+Web unit tests (`pnpm --filter @paysplit/web test`): **2 test files, 19 tests**. Playwright
+flows and axe accessibility checks (`pnpm --filter @paysplit/web test:e2e`) run against a
+stateful mocked API and pass. CI also starts a real Postgres service, applies migrations, runs
+the `REMOTE_TEST_DATABASE_URL` two-connection race test, checks the generated API client is not
+stale, and runs the Playwright/axe suite.
 
 - `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
   priority shortfall, provider minimum, 500-case property test), state machines.
@@ -363,30 +377,52 @@ stale.
   ₦600,000.00 balance, seed idempotency, unbalanced journal rejection, append-only ledger and
   negative-balance rejection (9/9). See [`docs/PROOF.md`](docs/PROOF.md).
 
-`prisma validate` passes. Playwright flows remain blocked on the unbuilt web app.
+`prisma validate` passes.
+
+## Free-tier behaviour
+
+- **Render free web services sleep after 15 minutes of no traffic** and wake in about one
+  minute. The Plan is free, so this applies to both `paysplit-api` and `paysplit-web`.
+- **750 shared instance hours per workspace per month.** Two always-on services use about
+  1,440 hours, so they cannot both stay awake all month for free. The tick workflow keeps the
+  API warm during demos; reduce or disable it between demos to stay inside the free hours.
+- **Keep-warm and tick backup.** `.github/workflows/tick.yml` calls `/health`, `/internal/tick`
+  and the web root every 10 minutes when the repo secrets `API_PUBLIC_URL`, `WEB_URL` and
+  `INTERNAL_TICK_SECRET` are set. An external free uptime pinger (for example UptimeRobot) can
+  also call `GET /health` every 5 minutes as a backup, and a second pinger can call
+  `POST /internal/tick` with the secret header.
+- **Webhook retry versus cold starts.** HePaid expects a 2xx answer in under 10 seconds. A cold
+  Render instance plus Neon scale-to-zero can take longer than that on the first request. HePaid
+  retries webhooks with the same event id, and the API deduplicates on the provider event id,
+  so retries are harmless. The missed-pay-in poller also recovers credits with
+  `GET /virtual-accounts/{ref}/transactions` on the next worker interval.
+- **Neon free tier** suspends idle computes. Both connection URLs carry `connect_timeout=15`;
+  the API retries the first connection with backoff and the worker retries on the next tick.
+- **Render cron jobs are not free**, so there is no cron service in `render.yaml`; GitHub
+  Actions (free for public repos) calls the tick endpoint instead.
 
 ## Known limitations
 
-- **Live provider/SMTP proof is blocked in this environment.** No HePaid/Dojah/SMTP/Clerk
-  credentials, no public tunnel and no hosted deployment were available. HePaid/Dojah
-  endpoints were checked against current docs and `pnpm proof:providers` is ready, but no live
-  sandbox credit, signed webhook delivery, transfer or real email has been executed here. See
+- **Live provider/SMTP proof is still outstanding.** The local `.env` currently has Neon URLs
+  only; HePaid, Dojah, Clerk and SMTP variables hold placeholders. HePaid/Dojah endpoints were
+  checked against current docs and `pnpm proof:providers` is ready, but no live sandbox credit,
+  signed webhook delivery, transfer or real email has been executed here. See
   [`docs/PROOF.md`](docs/PROOF.md) for the exact checklist and how to capture sanitized evidence.
 - **Neon is verified (2026-12-16).** Migrations, double seed, `pnpm verify:db` (9/9), the
   pooled-connection worker/job-queue checks and the two-connection race test passed against
   project `shy-salad-46006533`; see [`docs/PROOF.md`](docs/PROOF.md) §1.1. Local unit and
   integration tests still use embedded PGlite.
-- **No hosted deployment has been executed.** `render.yaml` and `docs/DEPLOYMENT.md` are updated
-  for the worker env vars but no Render/Neon deployment, webhook tunnel or external cron has run.
-- **Stage C web app is not built.** The Figma file is not public and no MCP/screenshots were
-  available; `apps/web` remains the Phase 0 shell. The typed client is ready in
-  `packages/api-client`, but Clerk sign-in, the 10 screens, TanStack Query, forms and Playwright
-  flows are still outstanding, and the development disk has limited free space.
+- **No hosted deployment has been executed.** `render.yaml` and `docs/DEPLOYMENT.md` are ready
+  for a Render Blueprint deploy, but no Render service, webhook registration or live tick has
+  run yet.
+- **Playwright flows use the mocked API.** The e2e suite covers the web UI and axe checks
+  against `apps/web/e2e/mock-api.ts`, not the live API. A real-API browser pass is pending the
+  Render deployment.
 - **Email has never been sent for real.** Nodemailer is wired to `SMTP_*` and unit-tested with a
   fake transport; delivery remains a side effect that never fails a webhook/split. Test mode keys
   and a sandbox mailbox are required for live proof.
 - **Dojah has no webhook in this build.** Verification is synchronous, so there is no pending
   webhook to reconcile; a timeout is recorded as `FAILED` with a provider error code and the user
   can retry. Liveness is required before `VERIFIED` (`LIVENESS_FAILED`).
-- **Figma screens were not supplied**, so `apps/web` uses baseline shadcn-compatible tokens in
-  `app/globals.css`.
+- **Design reference screenshots only.** `apps/web` uses baseline tokens in `app/globals.css`
+  derived from the supplied screenshots; there is no live Figma connection.

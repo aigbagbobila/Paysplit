@@ -1,7 +1,7 @@
 # PaySplit — Design
 
-Status: **implemented API (Postgres + Prisma, NestJS) with database-verified ledger and
-reliability workers; Stage A live proof and Stage C web UI remain open.** See
+Status: **API and Next.js web app implemented; Neon verified; Playwright/axe pass against a
+mocked API; Render Blueprint ready but not yet deployed; live provider proof still open.** See
 [`PROOF.md`](PROOF.md) for what has actually been executed and what is blocked, and
 `README.md` for the current endpoints and run instructions.
 
@@ -61,9 +61,9 @@ Where the implemented backend intentionally differs from or clarifies the origin
   `idempotency_keys` (24h TTL cleanup); `split_runs.cycle_key` remains the permanent
   double-spend guard. Cleanup also prunes finished jobs, expired counters and processed
   webhooks using `JOB_RETENTION_DAYS` / `WEBHOOK_EVENT_RETENTION_DAYS`.
-- **Local DB verification**: embedded PGlite over a socket (`pnpm verify:db`) is used where
-  Neon/Docker is unavailable; real multi-connection concurrency remains unproven (see
-  `PROOF.md`).
+- **Local DB verification**: embedded PGlite over a socket (`pnpm verify:db`) is used for local
+tests; Neon is verified separately (see `PROOF.md` §1.1). Real multi-connection concurrency is
+proven on Neon's pooled URL and in CI's Postgres service.
 
 
 ---
@@ -153,7 +153,7 @@ paysplit/
           notifications/      # in-app centre + email queue
           audit/
           sandbox/            # dev-only simulate-credit endpoint (non-production guard)
-        jobs/                 # pg-boss workers: split, transfer-poll, retry, email, reconcile
+        jobs/                 # Postgres job-queue workers: webhook.process, split.run, reconcilers, cleanup
       test/                   # integration + concurrency tests, test DB
       prisma/                 # schema.prisma, migrations (SQL for triggers/partial indexes)
     web/                      # Next.js App Router + Tailwind + shadcn/ui + TanStack Query
@@ -388,15 +388,20 @@ Illegal transition = log + 409/500, never a silent overwrite. Provider status is
 
 **Webhooks.** Raw-body route → verify HMAC (constant-time, 5-min window) → insert into `webhook_events` (unique `provider_event_id`, duplicate ⇒ 200 immediately) → 200 → enqueue worker. Worker re-reads the entity and applies only legal transitions. Body is stored for audit but never logged.
 
-**Scheduler / cold start.** pg-boss on the same Postgres (no Redis). One queue plus a repeating `tick`. Every tick:
+**Scheduler / cold start.** A durable Postgres `jobs` table on the same database (no Redis, no
+pg-boss) is drained by an in-process worker when `ENABLE_WORKERS=true`; an external tick calls
+`POST /internal/tick` every 10 minutes via GitHub Actions. Every tick:
 1. recover due transfers (`status IN (PENDING,PROCESSING)` and `next_retry_at <= now`) — poll provider, apply;
 2. recover pay-ins: for accounts with an unsettled `PENDING` state or a schedule whose `next_run_at < now`, call `GET /virtual-accounts/{ref}/transactions` and ingest unseen credits;
 3. advance schedules whose cycle date passed without a pay-in: mark `MISSED`, set next date — **cron never disburses without a pay-in**;
 4. reconcile provider balance.
 
-Catch-up is state-based (`next_run_at`, `provider_transaction_id`, `status`) rather than tick-count-based, so a sleeping server resumes correctly. Because Render free instances sleep, an external free cron (cron-job.org) pings `POST /internal/tick` with a shared secret every 5 min; the tick is also safe to run twice.
+Catch-up is state-based (`next_run_at`, `provider_transaction_id`, `status`) rather than
+tick-count-based, so a sleeping server resumes correctly. Because Render free instances sleep,
+the GitHub Actions tick workflow (plus an optional UptimeRobot pinger) calls `POST /internal/tick`
+with a shared secret and keeps the API warm; the tick is also safe to run twice.
 
-**Rate limiting.** Global 100 req/min/IP, auth 10/min, KYC 5/min, transfers 10/min, webhook exempt (signature is the auth). pg-boss workers throttle provider calls to <300/min.
+**Rate limiting.** Global 100 req/min/IP, auth 10/min, KYC 5/min, transfers 10/min, webhook exempt (signature is the auth). The provider client throttles HePaid calls to <300/min with a token bucket and concurrency cap.
 
 ---
 
@@ -460,7 +465,7 @@ Pagination: `?page&pageSize` (max 50) with `{ items, page, pageSize, total }` ev
 | 4 | Rule builder + preview + schedule, `POST /splits/run` manual, transfer client, ledger postings, retry/state machine. |
 | 5 | HePaid webhook + pay-in ingestion + auto-split, scheduler/catch-up, dashboard, history, transaction detail. |
 | 6 | Receipts/statements, notifications + email templates + preferences, settings, empty/loading/error states, a11y pass, rate limit + headers. |
-| 7 | Deploy Vercel + Render + Neon, secrets in dashboards, seed demo, README/TOOL_CHOICES/demo script, Playwright run. |
+| 7 | Deploy Render Blueprint (API + web) + Neon, secrets in dashboards, seed demo, README/TOOL_CHOICES/DEMO_SCRIPT, Playwright run. |
 
 Cut order if time runs short: PDF receipts → email notifications (keep in-app) → statements CSV only → schedule UI (manual trigger only). Never cut: ledger invariants, idempotency, KYC gate, authz tests.
 
@@ -473,6 +478,6 @@ Cut order if time runs short: PDF receipts → email notifications (keep in-app)
 3. **Fee policy.** Recommended: user is credited **net** of the inbound fee (gross and fee both displayed), platform absorbs outbound transfer fees (small float required). Alternative: debit all fees from the user's collection balance. Which?
 4. **Pay-in simulation.** Confirm the demo uses the real Monnify Bank Simulator into the virtual account (real webhook, real balance), with the dev-only "Simulate" button as a convenience that does **not** move provider funds. This is the only honest reading of a provider without a simulate endpoint — accept?
 5. **Per-user isolation.** Accept ledger-backed per-user balances on HePaid's commingled org balance (recommended), or switch collection to HePaid `wallets` for real ring-fencing at the cost of wallet fees/complexity?
-6. **Free-tier hosting.** Vercel + Render free (sleeps; external cron pinger + state-based catch-up) — or Railway trial credit for an always-on API? This affects whether the scheduler demo is reliable during review.
+6. **Free-tier hosting.** Render free web services (API + web; sleeps; GitHub Actions tick + external pinger + state-based catch-up) with Neon Postgres. This affects whether the scheduler demo is reliable during review.
 
 Approve, or correct these six and I'll scaffold Phase 0.
