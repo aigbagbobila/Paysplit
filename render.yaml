@@ -16,7 +16,7 @@ services:
     region: frankfurt
     healthCheckPath: /health
     buildCommand: >-
-      corepack enable &&
+      npm install -g pnpm@10.34.9 &&
       pnpm install --frozen-lockfile &&
       pnpm --filter @paysplit/shared build &&
       pnpm --filter @paysplit/api db:generate &&
@@ -25,7 +25,7 @@ services:
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
-        value: "22.12.0"
+        value: "22.18.0"
       - key: NODE_ENV
         value: production
       - key: LOG_LEVEL
@@ -102,7 +102,7 @@ services:
     region: frankfurt
     healthCheckPath: /
     buildCommand: >-
-      corepack enable &&
+      npm install -g pnpm@10.34.9 &&
       pnpm install --frozen-lockfile &&
       pnpm --filter @paysplit/shared build &&
       pnpm --filter @paysplit/web build
@@ -110,7 +110,7 @@ services:
     autoDeploy: true
     envVars:
       - key: NODE_VERSION
-        value: "22.12.0"
+        value: "22.18.0"
       - key: NODE_ENV
         value: production
       - key: NEXT_PUBLIC_API_URL
