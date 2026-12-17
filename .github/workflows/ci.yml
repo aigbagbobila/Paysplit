@@ -55,6 +55,9 @@ jobs:
       - run: pnpm lint
 
       - run: pnpm --filter @paysplit/api db:validate
+        env:
+          DATABASE_URL: postgresql://paysplit:paysplit@localhost:5432/paysplit
+          DIRECT_DATABASE_URL: postgresql://paysplit:paysplit@localhost:5432/paysplit
 
       - name: Apply migrations to the CI Postgres service
         run: pnpm --filter @paysplit/api db:deploy
