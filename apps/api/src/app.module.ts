@@ -15,7 +15,7 @@ import { QueueModule } from './jobs/queue.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { SettingsModule } from './settings/settings.module';
 import { StatementsModule } from './statements/statements.module';
-import { HealthController } from './health.controller';
+import { HealthController, RootController } from './health.controller';
 import { KycModule } from './kyc/kyc.module';
 import { LedgerModule } from './ledger/ledger.module';
 import { PayinsModule } from './payins/payins.module';
@@ -64,7 +64,7 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     JobsModule,
     SandboxModule,
   ],
-  controllers: [HealthController],
+  controllers: [RootController, HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}
