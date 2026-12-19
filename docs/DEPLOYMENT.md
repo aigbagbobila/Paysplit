@@ -1,11 +1,11 @@
 # Deployment
 
 PaySplit is a pnpm monorepo. `render.yaml` defines **two Render free web services** in Frankfurt:
-`paysplit-api` (NestJS, with the in-process worker enabled) and `paysplit-web` (Next.js, which
+`paysplit-api-live` (NestJS, with the in-process worker enabled) and `paysplit-web-live` (Next.js, which
 needs a Node server because Clerk runs on the server). Postgres is **Neon**. There is **no Render
 cron service** (Render cron jobs are not free); `.github/workflows/tick.yml` calls the tick
-endpoint instead. Test mode only: the API refuses live HePaid keys and refuses sandbox simulation
-in production.
+endpoint instead. Test mode only: the API refuses live HePaid keys. The demo simulator is enabled in
+`render.yaml` for the submission and can be switched off afterwards.
 
 ## 1. Database (Neon)
 
@@ -52,7 +52,7 @@ REMOTE_TEST_DATABASE_URL='<pooled-url>' REMOTE_TEST_TIMEOUT_MS=180000 \
 pnpm db:seed
 ```
 
-## 2. API service (`paysplit-api` on Render)
+## 2. API service (`paysplit-api-live` on Render)
 
 The repository contains `render.yaml`; create a Blueprint from it in the Render dashboard
 (**New → Blueprint**, region Frankfurt).
@@ -69,7 +69,7 @@ Enter these secrets in the Render dashboard (never commit them):
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `DATABASE_URL` / `DIRECT_DATABASE_URL`                                                    | Neon pooled and direct URLs                                                      |
 | `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_JWKS_URL`, `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES` | Clerk test app; JWKS is the issuer's `/.well-known/jwks.json`; authorized parties is the exact web origin |
-| `API_PUBLIC_URL`                                                                          | e.g. `https://paysplit-api.onrender.com`                                         |
+| `API_PUBLIC_URL`                                                                          | e.g. `https://paysplit-api-live.onrender.com`                                         |
 | `WEB_ORIGIN`                                                                              | Exact Render web origin, no trailing slash (API CORS allow-list)                 |
 | `HEPAID_SECRET_KEY`, `HEPAID_WEBHOOK_SECRET`                                              | `hp_test_sk_…` and `whsec_…`; the env schema rejects live keys                   |
 | `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`                                                        | Dojah sandbox                                                                    |
@@ -99,13 +99,13 @@ with `WORKER_INTERVAL_MS` (default 3000), `JOB_RETENTION_DAYS` (default 7) and
 `FOR UPDATE SKIP LOCKED` queue and Postgres rate-limit storage are safe across them; advisory
 locks serialize split runs per user.
 
-## 3. Web service (`paysplit-web` on Render)
+## 3. Web service (`paysplit-web-live` on Render)
 
-The Blueprint creates `paysplit-web` as a second Node web service in Frankfurt.
+The Blueprint creates `paysplit-web-live` as a second Node web service in Frankfurt.
 
-1. Enter `NEXT_PUBLIC_API_URL` (for example `https://paysplit-api.onrender.com`) and
+1. Enter `NEXT_PUBLIC_API_URL` (for example `https://paysplit-api-live.onrender.com`) and
    `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` in the Render dashboard. Both are read at build time.
-2. Add the Render web origin (for example `https://paysplit-web.onrender.com`) to:
+2. Add the Render web origin (for example `https://paysplit-web-live.onrender.com`) to:
    - the API service's `WEB_ORIGIN`,
    - the API service's `CLERK_AUTHORIZED_PARTIES`,
    - the Clerk dashboard's allowed origins and redirect URLs

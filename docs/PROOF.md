@@ -102,12 +102,12 @@ Executed coverage highlights:
 - **DB integration — cross-user authorization**: beneficiaries, rules, runs, transfers,
   pay-ins/receipts, notifications, settings, savings/collection, statements, unified
   transactions and profile/onboarding all return 404/scoped results for another user's ids.
-- **DB integration — Stage B** (`src/integration/stage-b.integration.test.ts`): profile
+- **DB integration — profile, wallet targets, rule names and transactions** (`src/integration/stage-b.integration.test.ts`): profile
   checklist and expected-payday schedule sync, wallet type/purpose/target progress, named rule
   labels and rule replacement after historical runs (snapshot survives `rule_id` set null),
   unified transaction feed cursor/filter/detail with ledger entries, and dashboard salary
   distribution/cash-flow/target analytics.
-- **Stage A4 provider limiter** (`rate-limiter.test.ts`): token bucket burst/refill,
+- **Provider limiter** (`rate-limiter.test.ts`): token bucket burst/refill,
   concurrency gate, Retry-After cooldown parsing (seconds and HTTP date), and HePaid 429 mapping
   to `rate_limited` with `retryAfterMs`.
 - **DB integration — workers/reliability** (`src/integration/workers.integration.test.ts`):
@@ -241,17 +241,17 @@ Expected live checklist once credentials are supplied (script + manual steps):
 | Real signed HePaid webhook delivery to deployed API           | BLOCKED         | Needs deployed API URL + real webhook secret + Monnify Bank Simulator credit                                                                                                             |
 | Live Dojah NIN/BVN/liveness                                   | BLOCKED         | `.env` has placeholder `DOJAH_APP_ID` / `DOJAH_SECRET_KEY`; credentials and a sandbox selfie needed                                                                                      |
 | Real SMTP email                                               | BLOCKED         | `.env` has placeholder `SMTP_*`; real SMTP/ZeptoMail credentials needed                                                                                                                  |
-| Real-API browser pass with a fresh Clerk user                 | BLOCKED         | Needs deployed URLs and Clerk origins (Stage 4.2)                                                                                                                                       |
+| Real-API browser pass with a fresh Clerk user                 | BLOCKED         | Needs deployed URLs and Clerk origins                                                                                                                                                   |
 
 No live proof result is fabricated. Re-run `pnpm verify:db`, the test suites and
 `pnpm proof:providers` after credentials are added and update this file with the observed
 sanitized outputs.
 
-## 6. Stage 1 docs and hygiene scan (executed 2026-12-17)
+## 6. Docs and hygiene scan (executed 2026-12-17)
 
 - `git check-ignore -v .env` confirms `.env` is ignored by `.gitignore:10` and is not tracked.
 - Pattern scan of the working tree (excluding `.env`, `node_modules`, `.git`, lockfile and
-  local `review.md`) and of all git history (`git log --all -p`) for `hp_test_sk_`, `whsec_`,
+  ignored local files) and of all git history (`git log --all -p`) for `hp_test_sk_`, `whsec_`,
   `emailapikey`, `npg_`, `sk_test_`, `sk_live_`, `re_`, `SG.`, `AKIA`, Postgres URLs with
   passwords and `SMTP_PASS=` found **no real secrets**. Only placeholders
   (`hp_test_sk_replace_me`, `whsec_replace_me`), localhost/CI test fixtures (`paysplit:paysplit`,

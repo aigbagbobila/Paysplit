@@ -10,7 +10,7 @@
 
 services:
   - type: web
-    name: paysplit-api
+    name: paysplit-api-live
     runtime: node
     plan: free
     region: frankfurt
@@ -96,7 +96,7 @@ services:
         value: "7"
 
   - type: web
-    name: paysplit-web
+    name: paysplit-web-live
     runtime: node
     plan: free
     region: frankfurt

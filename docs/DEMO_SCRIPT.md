@@ -5,11 +5,11 @@ payout retry and ends by showing that the ledger adds up.
 
 **Live URL status:** not deployed yet from this repo. The Render Blueprint is ready, but the
 dashboard apply and the real provider secrets are still needed (see `docs/PROOF.md`). After
-deploy, replace `https://<web-host>` below with the live `paysplit-web` URL.
+deploy, replace `https://<web-host>` below with the live `paysplit-web-live` URL.
 
 ## Before you start
 
-- Open the deployed web URL (Render `paysplit-web`) or `http://localhost:3000`.
+- Open the deployed web URL (Render `paysplit-web-live`) or `http://localhost:3000`.
 - Use a fresh Clerk test email for the full click-through. The seeded demo record below cannot
   sign in through Clerk because its Clerk id (`demo_clerk_user`) is not a real Clerk user; it is
   for backend/curl demos and database inspection.
@@ -62,7 +62,7 @@ never store the BVN or the selfie. The collection account is reserved right afte
 
 6. Click **View setup checklist** to return to `/onboarding`.
 
-## 3. Onboarding stage 2: salary setup (1:05–1:55)
+## 3. Salary setup (1:05–1:55)
 
 1. In the **Salary setup** card, click **Start salary setup**.
 2. Income: employer `Acme Ltd`, monthly salary `600000`, payday `25` → **Save and continue**.
@@ -72,7 +72,7 @@ never store the BVN or the selfie. The collection account is reserved right afte
 5. First rule: rule name `Rent`, destination the wallet, type `Fixed`, amount `50000` →
    **Save rule** → **Finish setup**.
 
-Say: "Stage 2 collects the salary details, a wallet, a recipient and the first rule. The rule
+Say: "This step collects the salary details, a wallet, a recipient and the first rule. The rule
 stays a preview until saved."
 
 ## 4. Collection account, wallets and beneficiaries (1:55–2:20)

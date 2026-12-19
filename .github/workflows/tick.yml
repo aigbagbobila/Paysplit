@@ -5,8 +5,8 @@ name: Tick
 # health endpoint (keep-warm) and calls POST /internal/tick.
 #
 # Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   API_PUBLIC_URL         e.g. https://paysplit-api.onrender.com
-#   WEB_URL                e.g. https://paysplit-web.onrender.com
+#   API_PUBLIC_URL         e.g. https://paysplit-api-live.onrender.com
+#   WEB_URL                e.g. https://paysplit-web-live.onrender.com
 #   INTERNAL_TICK_SECRET   the same value set on the Render API service
 #
 # If a secret is missing the step is skipped, never failing the workflow.
