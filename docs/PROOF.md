@@ -1,6 +1,6 @@
 # Verification & Proof Log
 
-Last updated: 2026-12-17. Test mode only — no real money moves.
+Last updated: 2026-12-19. Test mode only — no real money moves.
 
 This file records what has **actually been executed** in this repo versus what is **blocked**
 by missing credentials/external accounts. Nothing below is claimed without a command that
@@ -294,3 +294,42 @@ sanitized outputs.
   `paysplit-api.onrender.com` (404 on `/health`, CORS origin `paysplit-hazel.vercel.app`) are
   not this build. Live URLs, Clerk sign-up, HePaid webhook registration, payout, Dojah KYC and
   SMTP delivery remain unproven.
+
+## 8. Live Render deployment (executed 2026-12-19)
+
+Both Render services are live on the free plan in Frankfurt. API and web were verified from
+this environment with `curl`; results are sanitized.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| API deployed (`paysplit-api-live`) | PASS | Render deploy of commit `4a57d77` (1m 28s, trigger: Environment updated); `prisma migrate deploy` ran against Neon (`No pending migrations to apply`) |
+| `GET /health` | PASS | HTTP 200, body `{"status":"ok","service":"paysplit-api"}` |
+| `GET /docs` | PASS | HTTP 200, Swagger UI page |
+| `GET /sandbox/status` without a Clerk token | PASS (401 as designed) | HTTP 401 `Authentication required` — the route is protected by the Clerk guard |
+| CORS for the web origin | PASS | `GET /health` and `OPTIONS /health` with `Origin: https://paysplit-web-live.onrender.com` returned `access-control-allow-origin: https://paysplit-web-live.onrender.com` (OPTIONS: 204) |
+| Web deployed (`paysplit-web-live`) | PASS | `GET /` HTTP 200, title `PaySplit — your salary, split automatically`; `GET /sign-in` HTTP 200, title `Sign in · PaySplit` |
+| CI on `4a57d77` | PASS | GitHub Actions `verify` concluded `success` |
+| `NEXT_PUBLIC_API_URL` on web | PASS | The web build calls `https://paysplit-api-live.onrender.com`; CORS allows its origin |
+
+Blocked live items on 2026-12-19 (nothing below was executed):
+
+- **Clerk sign-up → dashboard:** `/sign-in` returns the page, but it shows "Clerk is not
+  configured for this deployment." The Render env still holds a placeholder
+  `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`. Needs real Clerk publishable + secret keys, JWKS URL,
+  issuer, allowed origins (`https://paysplit-web-live.onrender.com`) and redirect URLs.
+- **Real provider proof:** KYC (Dojah), collection account, real credit + signed HePaid webhook,
+  payout and SMTP email all remain blocked. Render env holds placeholder values for `DOJAH_*`,
+  `HEPAID_*`, `SMTP_*` and `INTERNAL_TICK_SECRET`.
+- **Scheduler tick / GitHub Actions secrets:** `API_PUBLIC_URL`, `WEB_URL` and
+  `INTERNAL_TICK_SECRET` repo secrets are not set yet.
+- **Old Render services:** `paysplit-api` and `paysplit-web` (pre-rename hostnames) still exist
+  and should be deleted in the Render dashboard.
+
+## 9. Hygiene check (executed 2026-12-19)
+
+- Local git identity: `aigbagbobila <aigbagbobila34@gmail.com>`; last 5 commits have no
+  co-author or tool trailers.
+- Masked secret scan of tracked files (`git grep -E "hp_test_sk_|emailapikey|npg_|whsec_|sk_test_"`)
+  returned only placeholders and test/CI fixtures (`replace_me`, `abc`, `ci`, `openapi`,
+  `dummy`, `test_secret`). No real values.
+- CI `verify` on `4a57d77`: success.
