@@ -89,6 +89,8 @@ export function BeneficiaryDialog({
       toast({ title: 'Recipient updated', variant: 'success' });
       void queryClient.invalidateQueries({ queryKey: ['beneficiaries'] });
       void queryClient.invalidateQueries({ queryKey: ['rules'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['transactions'] });
       onClose();
     },
     onError: (error) => {
