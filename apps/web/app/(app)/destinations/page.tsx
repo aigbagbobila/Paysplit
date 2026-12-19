@@ -39,10 +39,12 @@ function DestinationsContent() {
   const { isSignedIn } = useAuthState();
   const searchParams = useSearchParams();
   const initialTab: Tab = searchParams.get('tab') === 'beneficiary' ? 'beneficiary' : 'wallets';
+  const walletAutoOpen = searchParams.get('new') === 'wallet';
+  const beneficiaryAutoOpen = searchParams.get('new') === 'beneficiary';
   const [tab, setTab] = useState<Tab>(initialTab);
-  const [walletDialogOpen, setWalletDialogOpen] = useState(false);
+  const [walletDialogOpen, setWalletDialogOpen] = useState(walletAutoOpen);
   const [editingWallet, setEditingWallet] = useState<WalletTypeView | null>(null);
-  const [beneficiaryDialogOpen, setBeneficiaryDialogOpen] = useState(false);
+  const [beneficiaryDialogOpen, setBeneficiaryDialogOpen] = useState(beneficiaryAutoOpen);
   const [editingBeneficiary, setEditingBeneficiary] = useState<Beneficiary | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Beneficiary | null>(null);
   const [walletSearch, setWalletSearch] = useState('');
@@ -196,7 +198,7 @@ function DestinationsContent() {
                     const accent = walletAccent(index);
                     const percentage = wallet.progressBps !== null ? Math.min(100, wallet.progressBps / 100) : null;
                     return (
-                      <article key={wallet.id} className={`rounded-2xl p-5 ${accent.bg}`}>
+                      <article key={wallet.id} className={`rounded-2xl border p-5 ${accent.card}`}>
                         <div className="flex items-start justify-between gap-3">
                           <div className="flex items-start gap-3">
                             <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${accent.icon} text-white`}>

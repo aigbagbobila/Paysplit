@@ -203,10 +203,34 @@ export function buildQueries(
 }
 
 export const WALLET_ACCENTS = [
-  { name: 'Green', bg: 'bg-[#EAF8EF]', icon: 'bg-[#13A452]', text: 'text-[#0B6B35]' },
-  { name: 'Orange', bg: 'bg-[#FFF1EB]', icon: 'bg-[#F05A28]', text: 'text-[#A5360D]' },
-  { name: 'Purple', bg: 'bg-[#F3EEFF]', icon: 'bg-[#7848F5]', text: 'text-[#4B28A8]' },
-  { name: 'Blue', bg: 'bg-[#EAF5FF]', icon: 'bg-[#2F9BEF]', text: 'text-[#155A94]' },
+  {
+    name: 'Green',
+    bg: 'bg-[#EAF8EF]',
+    card: 'border-[#CDEFD9] bg-gradient-to-r from-[#E6F8EC] to-[#F8FDF9]',
+    icon: 'bg-[#13A452]',
+    text: 'text-[#0B6B35]',
+  },
+  {
+    name: 'Orange',
+    bg: 'bg-[#FFF1EB]',
+    card: 'border-[#FFD6CC] bg-gradient-to-r from-[#FFECE8] to-[#FFF9F7]',
+    icon: 'bg-[#F05A28]',
+    text: 'text-[#A5360D]',
+  },
+  {
+    name: 'Purple',
+    bg: 'bg-[#F3EEFF]',
+    card: 'border-[#DDD2FF] bg-gradient-to-r from-[#F1ECFF] to-[#FAF8FF]',
+    icon: 'bg-[#7848F5]',
+    text: 'text-[#4B28A8]',
+  },
+  {
+    name: 'Blue',
+    bg: 'bg-[#EAF5FF]',
+    card: 'border-[#CBE5FF] bg-gradient-to-r from-[#E8F4FF] to-[#F6FBFF]',
+    icon: 'bg-[#2F9BEF]',
+    text: 'text-[#155A94]',
+  },
 ] as const;
 
 export function walletAccent(index: number): (typeof WALLET_ACCENTS)[number] {

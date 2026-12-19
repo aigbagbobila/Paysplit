@@ -4,12 +4,16 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Activity,
   ArrowRight,
-  ArrowUpRight,
   Bell,
+  Briefcase,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  Play,
   Plus,
-  Split,
+  Plane,
   Wallet,
 } from 'lucide-react';
 import type { Transaction } from '@paysplit/api-client';
@@ -38,8 +42,36 @@ import { PartitionDonut, SalaryFlowChart } from '@/components/charts';
 import { TransactionDrawer } from '@/components/transaction-drawer';
 import { TransactionTable } from '@/components/transaction-table';
 import { SimulateSalaryButton } from '@/components/simulate-salary-button';
+import { cn } from '@/lib/utils';
 
 type ActivityFilter = 'all' | 'wallet' | 'beneficiary';
+
+const WALLET_GLYPHS = [Plane, Activity, Briefcase, Wallet];
+
+function StatCard({
+  label,
+  value,
+  footer,
+  valueClassName,
+}: {
+  label: string;
+  value: string;
+  footer: React.ReactNode;
+  valueClassName?: string;
+}) {
+  return (
+    <Card className="card-shadow border-slate-200/70 bg-gradient-to-b from-[#F3F9FF] to-white p-5">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs font-medium text-slate-600">{label}</p>
+        <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-300" />
+      </div>
+      <p className={cn('mt-2 text-[25px] font-semibold tracking-tight text-slate-900', valueClassName)}>
+        {value}
+      </p>
+      <div className="mt-2 text-[11px] text-slate-600">{footer}</div>
+    </Card>
+  );
+}
 
 export default function DashboardPage() {
   const api = useApi();
@@ -47,6 +79,7 @@ export default function DashboardPage() {
   const { toast } = useToast();
   const { isSignedIn } = useAuthState();
   const [filter, setFilter] = useState<ActivityFilter>('all');
+  const [noticeIndex, setNoticeIndex] = useState(0);
   const [selectedTransaction, setSelectedTransaction] = useState<string | null>(null);
 
   const dashboardQuery = useQuery({
@@ -88,6 +121,9 @@ export default function DashboardPage() {
     }
     return list.filter((item) => item.destination?.type === 'BENEFICIARY');
   }, [transactions, filter]);
+
+  const notices = (notificationsQuery.data?.items ?? []).slice(0, 3);
+  const activeNotice = notices.length > 0 ? notices[noticeIndex % notices.length] : undefined;
 
   async function exportStatement() {
     try {
@@ -134,150 +170,187 @@ export default function DashboardPage() {
   const allocationTotal = dashboard.salaryDistribution
     ? dashboard.salaryDistribution.items.reduce((sum, item) => sum + BigInt(item.amountKobo), 0n).toString()
     : (latestRun?.allocatedKobo ?? '0');
-  const unread = notificationsQuery.data?.unread ?? 0;
+  const activeRules = latestRun?.items.length ?? (dashboard.salaryDistribution ? dashboard.salaryDistribution.items.length : 0);
+  const targetWallets = dashboard.savings.wallets.filter((wallet) => wallet.targetKobo).length;
 
   return (
     <div>
       <PageHeader title="Dashboard" />
 
-      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0A1A27] via-[#0D2233] to-[#12364F] px-5 pb-16 pt-6 text-white sm:px-7 sm:pb-20 sm:pt-7">
+      <section className="relative left-1/2 w-screen -translate-x-1/2 overflow-hidden bg-gradient-to-br from-[#07161F] via-[#0C2131] to-[#143A56] text-white">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-16 -top-28 h-72 w-72 rounded-full bg-[#1C77BE]/25 blur-3xl"
+          className="pointer-events-none absolute -right-16 -top-28 h-72 w-72 rounded-full bg-[#2F9BEF]/25 blur-3xl"
         />
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-[26px] font-medium tracking-[-0.025em] sm:text-[30px]">
-              {greetingForNow()}, {firstName}
-            </p>
-            <p className="mt-1 text-xs text-white/50">
-              {formatDate(new Date(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <SimulateSalaryButton dark defaultAmountKobo={profile?.expectedSalaryKobo ?? null} />
-            <button
-              type="button"
-              onClick={() => void exportStatement()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 text-xs font-medium text-white/90 transition hover:bg-white/10"
-            >
-              <Download aria-hidden="true" className="h-3.5 w-3.5" /> Export
-            </button>
-            <Link
-              href="/split-rules"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1C77BE] px-3 text-xs font-medium text-white transition hover:bg-[#165F9C]"
-            >
-              <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Create Rule
-            </Link>
-          </div>
-        </div>
+        <div className="relative mx-auto w-full max-w-[1280px] px-4 pb-9 pt-7 sm:px-6 lg:px-8">
+          {activeNotice ? (
+            <div className="mx-auto mb-8 max-w-[540px] rounded-2xl border border-white/10 bg-white/[0.07] px-5 py-4 backdrop-blur">
+              <div className="flex items-center justify-between gap-3">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-medium text-white/60">
+                  <Bell aria-hidden="true" className="h-3.5 w-3.5 text-[#5CB6F5]" /> Notification
+                </p>
+                {notices.length > 1 ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="Previous notification"
+                      onClick={() => setNoticeIndex((index) => (index - 1 + notices.length) % notices.length)}
+                      className="rounded-md p-1 text-white/50 transition hover:bg-white/10 hover:text-white"
+                    >
+                      <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next notification"
+                      onClick={() => setNoticeIndex((index) => (index + 1) % notices.length)}
+                      className="rounded-md p-1 text-white/50 transition hover:bg-white/10 hover:text-white"
+                    >
+                      <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              <p className="mt-1.5 text-sm font-semibold leading-snug text-white">{activeNotice.title}</p>
+              <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-white/70">{activeNotice.body}</p>
+              {notices.length > 1 ? (
+                <div className="mt-3 flex justify-center gap-1.5" aria-hidden="true">
+                  {notices.map((notice, index) => (
+                    <span
+                      key={notice.id}
+                      className={cn(
+                        'h-1 rounded-full transition-all',
+                        index === noticeIndex % notices.length ? 'w-4 bg-[#2F9BEF]' : 'w-2 bg-white/20',
+                      )}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
-        {pendingChecklist.length > 0 ? (
-          <div className="relative mt-5 flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.06] p-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="text-sm font-medium text-white">Finish setting up your salary plan</p>
-              <p className="mt-0.5 text-xs text-white/55">
-                {pendingChecklist.length} step{pendingChecklist.length === 1 ? '' : 's'} left:{' '}
-                {pendingChecklist
-                  .slice(0, 3)
-                  .map((item) => item.label)
-                  .join(', ')}
-                {pendingChecklist.length > 3 ? '…' : ''}
+              <h2 className="text-[28px] font-semibold tracking-[-0.02em] sm:text-[34px]">
+                {greetingForNow()}, {firstName}!
+              </h2>
+              <p className="mt-1 text-xs text-white/55">
+                {formatDate(new Date(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
               </p>
             </div>
-            <Link
-              href="/onboarding"
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-slate-900 transition hover:bg-slate-100"
-            >
-              Continue setup <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-2">
+              <SimulateSalaryButton dark defaultAmountKobo={profile?.expectedSalaryKobo ?? null} />
+              <button
+                type="button"
+                onClick={() => void exportStatement()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/20 bg-white/5 px-3.5 text-xs font-medium text-white/90 transition hover:bg-white/10"
+              >
+                Export <Download aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+              <Link
+                href="/destinations?new=wallet"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2F9BEF] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1C77BE]"
+              >
+                <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Create Wallet
+              </Link>
+              <Link
+                href="/split-rules"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#13A452] px-3.5 text-xs font-semibold text-white transition hover:bg-[#0F8A44]"
+              >
+                <Play aria-hidden="true" className="h-3.5 w-3.5 fill-current" /> Run Split Now
+              </Link>
+            </div>
           </div>
-        ) : null}
+
+          {pendingChecklist.length > 0 ? (
+            <div className="mt-5 flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.06] p-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-medium text-white">Finish setting up your salary plan</p>
+                <p className="mt-0.5 text-xs text-white/60">
+                  {pendingChecklist.length} step{pendingChecklist.length === 1 ? '' : 's'} left:{' '}
+                  {pendingChecklist
+                    .slice(0, 3)
+                    .map((item) => item.label)
+                    .join(', ')}
+                  {pendingChecklist.length > 3 ? '…' : ''}
+                </p>
+              </div>
+              <Link
+                href="/onboarding"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-white px-3.5 text-xs font-semibold text-slate-900 transition hover:bg-slate-100"
+              >
+                Continue setup <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          ) : null}
+        </div>
       </section>
 
-      <section aria-label="Account overview" className="-mt-10 grid gap-4 px-2 sm:grid-cols-2 sm:px-4 xl:grid-cols-4">
-        <Card className="card-shadow p-5 sm:col-span-2 xl:col-span-1">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-medium text-slate-600">Unallocated Balance</p>
-              <p className="mt-2 text-[26px] font-semibold tracking-tight text-slate-900">
-                {formatKobo(collection?.balanceKobo ?? '0')}
-              </p>
-              <p className="mt-1 text-[11px] text-slate-600">
-                {collection
-                  ? `Direct deposit account · ${collection.bankName} ${collection.maskedAccountNumber}`
-                  : 'No collection account yet'}
-              </p>
-            </div>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-sky-50 text-[#1C77BE]">
-              <Wallet aria-hidden="true" className="h-4 w-4" />
-            </span>
-          </div>
-          {collection ? (
-            <p className="mt-4 inline-flex items-center gap-1.5 rounded-md bg-sky-50 px-2 py-1 text-[10px] font-medium text-[#155A94]">
-              {collection.accountName} <ArrowUpRight className="h-3 w-3" />
-            </p>
-          ) : (
-            <Link href="/onboarding" className="mt-4 inline-flex text-[11px] font-medium text-[#155A94] hover:underline">
-              Set up your collection account →
-            </Link>
-          )}
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-start justify-between">
-            <p className="text-xs font-medium text-slate-600">Split Allocation</p>
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-50 text-slate-600">
-              <Split aria-hidden="true" className="h-3.5 w-3.5" />
-            </span>
-          </div>
-          <p className="mt-2 text-[24px] font-semibold tracking-tight text-slate-900">
-            {formatKobo(allocationTotal)}
-          </p>
-          <p className="mt-1 text-[11px] text-slate-600">
-            {dashboard.salaryDistribution
-              ? `${percentFromBps(
-                  10_000 - dashboard.salaryDistribution.remainderBps,
-                )} of last salary allocated`
-              : 'No salary split yet'}
-          </p>
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-start justify-between">
-            <p className="text-xs font-medium text-slate-600">Total in Vaults</p>
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-50 text-slate-600">
-              <Wallet aria-hidden="true" className="h-3.5 w-3.5" />
-            </span>
-          </div>
-          <p className="mt-2 text-[24px] font-semibold tracking-tight text-slate-900">
-            {formatKobo(dashboard.totalWalletBalanceKobo)}
-          </p>
-          <p className="mt-1 text-[11px] text-slate-600">
-            {dashboard.savings.wallets.length} active wallet{dashboard.savings.wallets.length === 1 ? '' : 's'}
-          </p>
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-start justify-between">
-            <p className="text-xs font-medium text-slate-600">Next Split Run</p>
-            <span className="grid h-7 w-7 place-items-center rounded-full bg-slate-50 text-slate-600">
-              <Bell aria-hidden="true" className="h-3.5 w-3.5" />
-            </span>
-          </div>
-          <p className="mt-2 text-[20px] font-semibold tracking-tight text-slate-900">
-            {dashboard.nextExpectedSplitDate ? formatShortDate(dashboard.nextExpectedSplitDate) : 'Not scheduled'}
-          </p>
-          <div className="mt-1">
-            {dashboard.schedule?.enabled ? (
-              <Badge tone="success">Active · day {dashboard.schedule.dayOfMonth}</Badge>
+      <section aria-label="Account overview" className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Salary Account Balance"
+          value={formatKobo(collection?.balanceKobo ?? '0')}
+          footer={
+            collection ? (
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-mono text-[10px]">{collection.maskedAccountNumber}</span>
+                <span>{collection.bankName}</span>
+                <Link href="/profile" className="font-medium text-[#155A94] hover:underline">
+                  View Account Details
+                </Link>
+              </span>
             ) : (
-              <Link href="/split-rules#schedule" className="text-[11px] font-medium text-[#155A94] hover:underline">
+              <Link href="/onboarding" className="font-medium text-[#155A94] hover:underline">
+                Set up your collection account →
+              </Link>
+            )
+          }
+        />
+
+        <StatCard
+          label="Split Allocation"
+          value={formatKobo(allocationTotal)}
+          footer={
+            <span className="flex items-center justify-between gap-2">
+              <span>
+                {activeRules} {activeRules === 1 ? 'split' : 'splits'} running
+              </span>
+              {dashboard.salaryDistribution ? (
+                <span className="font-semibold text-emerald-700">
+                  {percentFromBps(10_000 - dashboard.salaryDistribution.remainderBps)} of Salary
+                </span>
+              ) : null}
+            </span>
+          }
+        />
+
+        <StatCard
+          label="Total in Wallets"
+          value={formatKobo(dashboard.totalWalletBalanceKobo)}
+          footer={
+            <span className="flex items-center justify-between gap-2">
+              <span>Active wallets</span>
+              <span className="font-medium text-slate-700">{targetWallets} Target wallets</span>
+            </span>
+          }
+        />
+
+        <StatCard
+          label="Expected Next Split Run"
+          value={dashboard.nextExpectedSplitDate ? formatShortDate(dashboard.nextExpectedSplitDate) : 'Not scheduled'}
+          valueClassName="text-[22px]"
+          footer={
+            dashboard.schedule?.enabled ? (
+              <span className="flex items-center justify-between gap-2">
+                <span>Fund Status:</span>
+                <Badge tone="success">Ready</Badge>
+              </span>
+            ) : (
+              <Link href="/split-rules#schedule" className="font-medium text-[#155A94] hover:underline">
                 Set a payday schedule →
               </Link>
-            )}
-          </div>
-        </Card>
+            )
+          }
+        />
       </section>
 
       <section className="mt-6 grid gap-5 xl:grid-cols-[1.65fr_1fr]">
@@ -294,7 +367,7 @@ export default function DashboardPage() {
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-900">Salary Partition</h2>
             <Link href="/split-rules" className="text-[11px] font-medium text-[#155A94] hover:underline">
-              Edit rules
+              See rules →
             </Link>
           </div>
           <PartitionDonut dashboard={dashboard} />
@@ -308,21 +381,16 @@ export default function DashboardPage() {
               <h2 className="text-sm font-semibold text-slate-900">Recent Activity & Splits</h2>
               <p className="mt-0.5 text-xs text-slate-600">Latest money movements across your account.</p>
             </div>
-            <div className="flex items-center gap-2">
-              <PillTabs
-                ariaLabel="Filter recent activity"
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { value: 'all', label: 'All' },
-                  { value: 'wallet', label: 'Wallet' },
-                  { value: 'beneficiary', label: 'Beneficiary' },
-                ]}
-              />
-              <Link href="/transactions" className="text-[11px] font-medium text-[#155A94] hover:underline">
-                View all
-              </Link>
-            </div>
+            <PillTabs
+              ariaLabel="Filter recent activity"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: 'All Transactions' },
+                { value: 'wallet', label: 'Wallets' },
+                { value: 'beneficiary', label: 'Beneficiaries' },
+              ]}
+            />
           </div>
           <TransactionTable
             items={filteredTransactions}
@@ -331,14 +399,28 @@ export default function DashboardPage() {
             emptyTitle="No activity yet"
             emptyDescription="Your salary credits and automatic splits will appear here."
           />
+          {transactions.length > 0 ? (
+            <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-[11px] text-slate-600">
+              <span>
+                Showing {filteredTransactions.length} of {transactions.length} activity entries
+              </span>
+              <Link href="/transactions" className="inline-flex items-center gap-1 font-medium text-[#155A94] hover:underline">
+                View Full Ledger <ArrowRight aria-hidden="true" className="h-3 w-3" />
+              </Link>
+            </div>
+          ) : null}
         </Card>
 
         <div className="space-y-5">
           <Card className="p-5">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">Destinations</h2>
-              <Link href="/destinations" className="text-[11px] font-medium text-[#155A94] hover:underline">
-                Manage
+              <h2 className="text-sm font-semibold text-slate-900">Wallets</h2>
+              <Link
+                href="/destinations"
+                aria-label="View all wallets"
+                className="rounded-md p-1 text-slate-400 transition hover:bg-slate-50 hover:text-slate-700"
+              >
+                <ChevronRight aria-hidden="true" className="h-4 w-4" />
               </Link>
             </div>
             {dashboard.savings.wallets.length === 0 ? (
@@ -354,26 +436,30 @@ export default function DashboardPage() {
                 />
               </div>
             ) : (
-              <ul className="mt-3 space-y-2.5">
+              <ul className="mt-4 space-y-3">
                 {dashboard.savings.wallets.slice(0, 4).map((wallet, index) => {
                   const accent = walletAccent(index);
+                  const Glyph = WALLET_GLYPHS[index % WALLET_GLYPHS.length] ?? Wallet;
                   return (
                     <li key={wallet.id}>
                       <Link
                         href={`/destinations/wallets/${wallet.id}`}
-                        className="flex items-center gap-3 rounded-xl border border-slate-100 p-3 transition hover:border-sky-200 hover:bg-sky-50/30"
+                        className={cn(
+                          'flex items-center gap-3 rounded-xl border p-3 transition hover:brightness-[0.98]',
+                          accent.card,
+                        )}
                       >
-                        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${accent.icon} text-white`}>
-                          <Wallet aria-hidden="true" className="h-4 w-4" />
+                        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${accent.icon} text-white`}>
+                          <Glyph aria-hidden="true" className="h-[18px] w-[18px]" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-semibold text-slate-800">{wallet.name}</span>
-                          <span className="block text-[10px] text-slate-600">
+                          <span className="block truncate text-[13px] font-semibold text-slate-900">{wallet.name}</span>
+                          <span className="block text-[11px] text-slate-600">
                             {wallet.purpose || wallet.type}
                             {wallet.targetKobo ? ` · ${percentFromBps(wallet.progressBps)} of target` : ''}
                           </span>
                         </span>
-                        <span className="whitespace-nowrap text-xs font-semibold text-slate-900">
+                        <span className="whitespace-nowrap text-[13px] font-semibold text-slate-900">
                           {formatKobo(wallet.balanceKobo)}
                         </span>
                       </Link>
@@ -388,7 +474,7 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-slate-900">Notifications</h2>
               <Link href="/notifications" className="text-[11px] font-medium text-[#155A94] hover:underline">
-                {unread > 0 ? `${String(unread)} unread` : 'View all'}
+                View all
               </Link>
             </div>
             {notificationsQuery.isLoading ? (
@@ -406,7 +492,7 @@ export default function DashboardPage() {
                   <li key={notification.id} className="rounded-xl border border-slate-100 p-3">
                     <div className="flex items-center gap-2">
                       {!notification.readAt ? (
-                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#1C77BE]" />
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2F9BEF]" />
                       ) : null}
                       <p className="truncate text-xs font-medium text-slate-800">{notification.title}</p>
                     </div>

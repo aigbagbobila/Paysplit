@@ -5,8 +5,9 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import {
+  ArrowLeftRight,
+  BarChart3,
   Bell,
-  ChevronDown,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -16,19 +17,19 @@ import {
   Split,
   Wallet,
   X,
-  ArrowLeftRight,
 } from 'lucide-react';
 import { Logo } from './logo';
 import { useApi, useAuthState } from './providers';
-import { Badge, Button, LoadingState, Modal } from './ui';
+import { Button, LoadingState, Modal } from './ui';
 import { cn } from '@/lib/utils';
 import { initials } from '@/lib/format';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard' },
   { href: '/transactions', label: 'Transactions' },
-  { href: '/destinations', label: 'Destination' },
+  { href: '/destinations', label: 'Destinations' },
   { href: '/split-rules', label: 'Split Rules' },
+  { href: '/analytics', label: 'Analytics' },
 ];
 
 function isActive(pathname: string, href: string): boolean {
@@ -78,6 +79,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       { href: '/transactions', label: 'View Transactions', icon: ArrowLeftRight },
       { href: '/destinations', label: 'Manage Destinations', icon: Wallet },
       { href: '/split-rules', label: 'Edit Split Rules', icon: Split },
+      { href: '/analytics', label: 'Analytics', icon: BarChart3 },
       { href: '/onboarding', label: 'Onboarding checklist', icon: ShieldCheck },
       { href: '/notifications', label: 'Notifications', icon: Bell },
       { href: '/settings', label: 'Settings', icon: Settings },
@@ -90,16 +92,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (!isLoaded || !isSignedIn) {
     return (
-      <div className="min-h-screen bg-[#F4F7FB]">
+      <div className="min-h-screen bg-[#F7F9FC]">
         <LoadingState label="Checking your session…" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB]">
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
-        <div className="page-shell flex h-[68px] items-center justify-between gap-4">
+    <div className="min-h-screen bg-[#F7F9FC]">
+      <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-white/95 backdrop-blur">
+        <div className="page-shell flex h-[84px] items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -110,42 +112,54 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
-            <Link href="/dashboard" aria-label="PaySplit dashboard">
+            <Link href="/dashboard" aria-label="PaySplit dashboard" className="shrink-0">
               <Logo />
             </Link>
           </div>
 
-          <nav aria-label="Primary" className="hidden items-center gap-8 lg:flex">
-            {NAV.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={isActive(pathname, item.href) ? 'page' : undefined}
-                className={cn(
-                  'relative py-5 text-sm font-medium transition-colors',
-                  isActive(pathname, item.href)
-                    ? 'text-slate-900 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-[#1C77BE]'
-                    : 'text-slate-600 hover:text-slate-900',
-                )}
-              >
-                {item.label}
-              </Link>
-            ))}
+          <nav
+            aria-label="Primary"
+            className="hidden items-center rounded-xl border border-slate-200 bg-white p-0.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:flex"
+          >
+            {NAV.map((item) => {
+              const active = isActive(pathname, item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'relative rounded-lg px-5 py-2.5 text-[13px] transition-colors',
+                    active
+                      ? 'bg-sky-50 font-semibold text-slate-900'
+                      : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900',
+                  )}
+                >
+                  {item.label}
+                  {active ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-2 -bottom-[3px] h-[2px] rounded-full bg-[#2F9BEF]"
+                    />
+                  ) : null}
+                </Link>
+              );
+            })}
           </nav>
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               aria-label="Search pages"
               onClick={() => setSearchOpen(true)}
-              className="grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+              className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
             >
               <Search className="h-[18px] w-[18px]" />
             </button>
             <Link
               href="/notifications"
               aria-label={unread > 0 ? `Notifications, ${String(unread)} unread` : 'Notifications'}
-              className="relative grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+              className="relative grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
             >
               <Bell className="h-[18px] w-[18px]" />
               {unread > 0 ? (
@@ -161,15 +175,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 aria-haspopup="menu"
                 aria-expanded={avatarOpen}
                 onClick={() => setAvatarOpen((open) => !open)}
-                className="flex h-10 items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1 pr-2 text-sm transition hover:bg-slate-50"
+                className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white p-1 pr-2.5 text-sm transition hover:bg-slate-50 sm:pr-3"
               >
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-amber-100 text-[11px] font-bold text-amber-900">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-[#0B1B29] text-[11px] font-semibold text-white">
                   {initials(name)}
                 </span>
-                <span className="hidden max-w-[90px] truncate font-medium text-slate-700 sm:block">
+                <span className="hidden max-w-[96px] truncate text-[13px] font-semibold text-slate-800 sm:block">
                   {name.split(' ')[0]}
                 </span>
-                <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-slate-600" />
               </button>
               {avatarOpen ? (
                 <>
@@ -189,10 +202,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </div>
                     <Link
                       role="menuitem"
-                      href="/settings"
+                      href="/profile"
                       className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                     >
-                      <Settings className="h-4 w-4 text-slate-600" /> Settings
+                      <ShieldCheck className="h-4 w-4 text-slate-600" /> Profile & settings
                     </Link>
                     <Link
                       role="menuitem"
@@ -207,6 +220,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                       className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                     >
                       <ArrowLeftRight className="h-4 w-4 text-slate-600" /> Receipts & statements
+                    </Link>
+                    <Link
+                      role="menuitem"
+                      href="/settings"
+                      className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                    >
+                      <Settings className="h-4 w-4 text-slate-600" /> Settings
                     </Link>
                     <button
                       role="menuitem"
@@ -233,10 +253,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={isActive(pathname, item.href) ? 'page' : undefined}
                   className={cn(
                     'rounded-lg px-3 py-2.5 text-sm font-medium',
                     isActive(pathname, item.href)
-                      ? 'bg-sky-50 text-[#1D78C0]'
+                      ? 'bg-sky-50 text-[#155A94]'
                       : 'text-slate-600 hover:bg-slate-50',
                   )}
                 >
@@ -249,8 +270,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Link href="/notifications" className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">
                 Notifications {unread > 0 ? `(${unread})` : ''}
               </Link>
-              <Link href="/settings" className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">
-                Settings
+              <Link href="/profile" className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">
+                Profile & settings
               </Link>
               <Link href="/transactions" className="rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50">
                 Receipts & statements
@@ -260,7 +281,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         ) : null}
       </header>
 
-      <main id="main" className="page-shell py-6 pb-16 sm:py-8">
+      <main id="main" className="page-shell py-7 pb-16 sm:py-8">
         {children}
       </main>
 
@@ -344,7 +365,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           You have {unread} unread notifications.
         </span>
       ) : null}
-      <Badge className="hidden">{unread}</Badge>
     </div>
   );
 }

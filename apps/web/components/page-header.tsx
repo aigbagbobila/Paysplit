@@ -1,5 +1,4 @@
 import Link from 'next/link';
-import { ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 export function PageHeader({
@@ -16,8 +15,9 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div>
+        <h1 className="text-[26px] font-semibold tracking-[-0.025em] text-slate-900 sm:text-[28px]">{title}</h1>
         {crumbs && crumbs.length > 0 ? (
-          <nav aria-label="Breadcrumb" className="mb-2 flex flex-wrap items-center gap-1.5 text-xs font-medium">
+          <nav aria-label="Breadcrumb" className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-medium">
             {crumbs.map((crumb, index) => (
               <span key={`${crumb.label}-${String(index)}`} className="inline-flex items-center gap-1.5">
                 {crumb.href ? (
@@ -27,15 +27,12 @@ export function PageHeader({
                 ) : (
                   <span className="text-slate-600">{crumb.label}</span>
                 )}
-                {index < crumbs.length - 1 ? (
-                  <ChevronRight aria-hidden="true" className="h-3 w-3 text-slate-300" />
-                ) : null}
+                {index < crumbs.length - 1 ? <span className="text-slate-300">/</span> : null}
               </span>
             ))}
           </nav>
         ) : null}
-        <h1 className="text-[26px] font-medium tracking-[-0.025em] text-slate-900 sm:text-[28px]">{title}</h1>
-        {description ? <p className="mt-1 max-w-2xl text-sm text-slate-600">{description}</p> : null}
+        {description ? <p className="mt-2 max-w-2xl text-sm text-slate-600">{description}</p> : null}
       </div>
       {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
     </div>
