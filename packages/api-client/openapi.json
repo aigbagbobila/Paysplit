@@ -1,6 +1,21 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/": {
+      "get": {
+        "operationId": "RootController_index",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Service index",
+        "tags": [
+          "health"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "operationId": "HealthController_check",
