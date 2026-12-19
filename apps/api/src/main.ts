@@ -49,7 +49,7 @@ async function bootstrap(): Promise<void> {
   );
 
   app.enableCors({
-    origin: [env.WEB_ORIGIN],
+    origin: [env.WEB_ORIGIN.replace(/\/+$/, '')],
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'],

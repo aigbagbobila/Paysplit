@@ -478,10 +478,20 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     headers.set('Accept', 'application/json');
     if (init.body !== undefined) headers.set('Content-Type', 'application/json');
     if (token) headers.set('Authorization', `Bearer ${token}`);
-    const response = await fetchImpl(`${baseUrl}${path}`, { ...init, headers });
+    const url = `${baseUrl}${path}`;
+    let response: Response;
+    try {
+      response = await fetchImpl(url, { ...init, headers });
+    } catch (error) {
+      console.error('API request failed', { url, method: init.method ?? 'GET', error });
+      throw new Error(
+        `Network error: could not reach ${url} (${error instanceof Error ? error.message : 'Failed to fetch'})`,
+      );
+    }
     const text = await response.text();
     const body = text ? (JSON.parse(text) as unknown) : null;
     if (!response.ok) {
+      console.error('API request failed', { url, status: response.status, statusText: response.statusText });
       const error = body as { code?: string; message?: string } | null;
       const detail = error?.message ?? response.statusText ?? 'Request failed';
       throw new ApiError(

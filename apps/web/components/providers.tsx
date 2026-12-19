@@ -13,6 +13,7 @@ import { ClerkProvider, useAuth } from '@clerk/nextjs';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createApiClient, type ApiClient } from '@paysplit/api-client';
 import { DEV_AUTH_ENABLED } from '@/lib/dev-auth';
+import { getApiBaseUrl } from '@/lib/api';
 import { ToastProvider } from './toast';
 
 export const DEV_TOKEN_KEY = 'paysplit_dev_token';
@@ -40,7 +41,7 @@ function ApiBridge({ auth, children }: { auth: AuthStateValue; children: ReactNo
   const client = useMemo(
     () =>
       createApiClient({
-        baseUrl: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001',
+        baseUrl: getApiBaseUrl(),
         getToken: auth.getToken,
       }),
     [auth.getToken],
