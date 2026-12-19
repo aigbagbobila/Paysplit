@@ -4,8 +4,23 @@ export interface ClerkClaims {
   sessionId?: string;
 }
 
+export interface JwksCandidateReport {
+  url: string;
+  reachable: boolean;
+  keys?: number;
+  error?: string;
+}
+
+export interface ClerkDiagnostics {
+  ok: boolean;
+  issuers: string[];
+  authorizedParties: string[];
+  jwks: JwksCandidateReport[];
+}
+
 export interface TokenVerifier {
   verify(token: string): Promise<ClerkClaims>;
+  diagnostics?(): Promise<ClerkDiagnostics>;
 }
 
 /** Safe-to-log authentication failure. Never include the bearer token or key. */

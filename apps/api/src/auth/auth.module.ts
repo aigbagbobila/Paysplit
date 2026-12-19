@@ -14,6 +14,6 @@ import { UsersService } from './users.service';
     { provide: USER_RESOLVER, useExisting: UsersService },
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
-  exports: [UsersService],
+  exports: [UsersService, TOKEN_VERIFIER],
 })
 export class AuthModule {}

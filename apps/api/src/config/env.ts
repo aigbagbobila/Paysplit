@@ -13,6 +13,17 @@ const booleanFlag = z
   .enum(['true', 'false'])
   .transform((value) => value === 'true');
 
+/** Render treats blank env values as empty strings, so "" means "not set". */
+const optionalString = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().optional(),
+);
+
+const optionalUrl = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().url().optional(),
+);
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -26,8 +37,10 @@ export const envSchema = z
     DIRECT_DATABASE_URL: z.string().url().startsWith('postgres', 'must be a postgres URL').optional(),
 
     CLERK_SECRET_KEY: z.string().min(10),
-    CLERK_JWKS_URL: z.string().url(),
-    CLERK_ISSUER: z.string().url(),
+    /** Optional: the frontend API host is derived from this if CLERK_JWKS_URL/CLERK_ISSUER are unset. */
+    CLERK_PUBLISHABLE_KEY: optionalString,
+    CLERK_JWKS_URL: optionalUrl,
+    CLERK_ISSUER: optionalUrl,
     CLERK_API_URL: z.string().url().default('https://api.clerk.com'),
     /** Comma-separated origins allowed in the token's `azp` claim. */
     CLERK_AUTHORIZED_PARTIES: z
