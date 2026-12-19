@@ -34,3 +34,13 @@ test-results/
 # Local review artifacts and design screenshots
 review.md
 Screenshot_*.jpg
+
+# Local tool configs and notes
+.codebuff/
+.agents/
+.claude/
+.cursor/
+AGENTS.md
+CLAUDE.md
+knowledge.md
+values.md

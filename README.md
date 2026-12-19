@@ -32,7 +32,7 @@ Once deployed (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)):
 3. The **Simulate salary (demo)** button is enabled because `render.yaml` sets
    `ENABLE_SANDBOX_SIMULATION=true` for the submission demo. It moves no real funds.
 
-`paysplit-api` and `paysplit-web` both use the Render free plan in Frankfurt. Free instances
+`paysplit-api-live` and `paysplit-web-live` both use the Render free plan in Frankfurt. Free instances
 sleep after 15 idle minutes and wake in about 1 minute. The tick workflow or an UptimeRobot
 monitor on `/health` every 5 minutes keeps them warm during the demo.
 
@@ -409,7 +409,7 @@ stale, and runs the Playwright/axe suite.
 ## Free-tier behaviour
 
 - **Render free web services sleep after 15 minutes of no traffic** and wake in about one
-  minute. The Plan is free, so this applies to both `paysplit-api` and `paysplit-web`.
+  minute. The Plan is free, so this applies to both `paysplit-api-live` and `paysplit-web-live`.
 - **750 shared instance hours per workspace per month.** Two always-on services use about
   1,440 hours, so they cannot both stay awake all month for free. The tick workflow keeps the
   API warm during demos; reduce or disable it between demos to stay inside the free hours.
