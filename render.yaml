@@ -35,7 +35,7 @@ services:
       - key: API_PUBLIC_URL
         sync: false
       - key: WEB_ORIGIN
-        sync: false
+        value: https://paysplit-web-live.onrender.com
       - key: DATABASE_URL
         sync: false
       - key: DIRECT_DATABASE_URL

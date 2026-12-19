@@ -8,6 +8,14 @@ export interface TokenVerifier {
   verify(token: string): Promise<ClerkClaims>;
 }
 
+/** Safe-to-log authentication failure. Never include the bearer token or key. */
+export class AuthenticationFailure extends Error {
+  constructor(readonly reasonCode: string, readonly diagnosticCode = reasonCode) {
+    super(reasonCode);
+    this.name = 'AuthenticationFailure';
+  }
+}
+
 export interface ClerkProfile {
   email: string;
   fullName: string | null;
