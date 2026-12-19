@@ -278,6 +278,8 @@ export default function SplitRulesPage() {
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
       void queryClient.invalidateQueries({ queryKey: ['checklist'] });
       void queryClient.invalidateQueries({ queryKey: ['profile'] });
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['transactions'] });
     },
     onError: (error) => {
       const message = apiErrorMessage(error);
