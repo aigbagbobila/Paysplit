@@ -3,13 +3,15 @@
 Test mode only. No real money moves. This script follows the web UI from sign-up to a failed
 payout retry and ends by showing that the ledger adds up.
 
-**Live URL status:** not deployed yet from this repo. The Render Blueprint is ready, but the
-dashboard apply and the real provider secrets are still needed (see `docs/PROOF.md`). After
-deploy, replace `https://<web-host>` below with the live `paysplit-web-live` URL.
+**Live URL status (2026-12-19):** web is live at `https://paysplit-web-live.onrender.com`
+and API at `https://paysplit-api-live.onrender.com` (`/health` 200). Clerk, Dojah, HePaid and
+SMTP keys in Render are still placeholders, so `/sign-in` shows "Clerk is not configured"
+and the live click-through stays blocked until real keys are added (see `docs/PROOF.md` §8).
 
 ## Before you start
 
-- Open the deployed web URL (Render `paysplit-web-live`) or `http://localhost:3000`.
+- Open `https://paysplit-web-live.onrender.com` (live) or `http://localhost:3000` (local).
+- Free Render instances sleep after 15 idle minutes; wait about a minute for the first load.
 - Use a fresh Clerk test email for the full click-through. The seeded demo record below cannot
   sign in through Clerk because its Clerk id (`demo_clerk_user`) is not a real Clerk user; it is
   for backend/curl demos and database inspection.

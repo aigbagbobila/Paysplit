@@ -3,28 +3,30 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: API and Next.js web app are built; Neon is verified and seeded; Playwright flows and
-axe accessibility checks pass against a mocked API.** The Render Blueprint (two free web
-services in Frankfurt, no cron; the GitHub Actions tick workflow calls `/internal/tick`) is
-ready to apply. **Live deployment and provider proof are still blocked** — see
-[Live URLs and demo access](#live-urls-and-demo-access). Test mode only — no real money moves.
+**Status: API and Next.js web app are live on Render; Neon is migrated and seeded; Playwright
+flows and axe accessibility checks pass against a mocked API.** **Real Clerk sign-in and
+provider proof (Dojah, HePaid, SMTP) are still blocked** until real keys are added to the
+Render environment — see [Live URLs and demo access](#live-urls-and-demo-access). Test mode
+only — no real money moves.
 What has actually been executed versus blocked is recorded in [`docs/PROOF.md`](docs/PROOF.md).
 The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Live URLs and demo access
 
-**Live URLs: not available yet.** No Render deploy has run from this repo. The Render
-dashboard step needs your Render login and the real provider secrets (`CLERK_*`, `HEPAID_*`,
-`DOJAH_*`, `SMTP_*`, `INTERNAL_TICK_SECRET`). The local `.env` still holds placeholders for
-these values; only the Neon URLs are real. The default hostnames
-`paysplit-api.onrender.com` and `paysplit-web.onrender.com` currently answer with older
-services (the web page dates from 2026-12-11, and the API returns 404 on `/health`). Check or
-remove those services in Render before applying the Blueprint, or the new services will get
-different `*.onrender.com` names.
+- **API:** https://paysplit-api-live.onrender.com (`/health` returns 200, `/docs` returns the
+  Swagger UI)
+- **Web:** https://paysplit-web-live.onrender.com (`/` and `/sign-in` return 200)
 
-Once deployed (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)):
+Verified 2026-12-19: deploy of commit `4a57d77`, `/health` 200, `/docs` 200, web page title
+`PaySplit — your salary, split automatically`, CORS allows the web origin, CI green. The
+Render env still holds placeholder keys for Clerk, Dojah, HePaid, SMTP and
+`INTERNAL_TICK_SECRET`, so `/sign-in` shows "Clerk is not configured for this deployment" and
+live provider proof is still blocked. Add real keys in Render to enable them. Delete the old
+`paysplit-api` / `paysplit-web` Render services if they still exist.
 
-1. Open the web URL (`https://<web-host>/`).
+Demo steps (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)):
+
+1. Open the web URL (`https://paysplit-web-live.onrender.com/`).
 2. Click **Get started** and sign up with a real Clerk test email. The seeded user
    `demo@paysplit.test` has Clerk id `demo_clerk_user` and cannot sign in through Clerk; it is
    for backend/curl checks only. Demo data: name `Ada Obi`, KYC verified, 4 rules, ₦600,000

@@ -1,7 +1,8 @@
 # PaySplit — Design
 
 Status: **API and Next.js web app implemented; Neon verified; Playwright/axe pass against a
-mocked API; Render Blueprint ready but not yet deployed; live provider proof still open.** See
+mocked API; API and web live on Render (`paysplit-api-live`, `paysplit-web-live`, 2026-12-19);
+live Clerk sign-in and provider proof still open.** See
 [`PROOF.md`](PROOF.md) for what has actually been executed and what is blocked, and
 `README.md` for the current endpoints and run instructions.
 
