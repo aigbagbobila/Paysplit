@@ -70,6 +70,53 @@ jobs:
           pnpm openapi:generate
           git diff --exit-code -- packages/api-client
 
+      - name: Build API and boot smoke check (/health and /docs)
+        run: |
+          pnpm --filter @paysplit/api build
+          node apps/api/dist/main.js > /tmp/api-boot.log 2>&1 &
+          API_PID=$!
+          trap 'kill $API_PID 2>/dev/null || true' EXIT
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/health >/dev/null 2>&1; then ok=1; break; fi
+            sleep 2
+          done
+          if [ "$ok" != "1" ]; then
+            echo 'API did not boot or /health failed'
+            cat /tmp/api-boot.log
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:3001/health
+          curl -fsS -o /dev/null -w 'docs status: %{http_code}\n' http://127.0.0.1:3001/docs
+          if grep -q "Nest can't resolve dependencies" /tmp/api-boot.log; then
+            cat /tmp/api-boot.log
+            exit 1
+          fi
+        env:
+          NODE_ENV: production
+          PORT: 3001
+          API_PORT: 3001
+          API_PUBLIC_URL: https://api.example.invalid
+          WEB_ORIGIN: https://web.example.invalid
+          DATABASE_URL: postgresql://paysplit:paysplit@localhost:5432/paysplit
+          DIRECT_DATABASE_URL: postgresql://paysplit:paysplit@localhost:5432/paysplit
+          CLERK_SECRET_KEY: sk_test_ci_dummy
+          CLERK_JWKS_URL: https://example.invalid/.well-known/jwks.json
+          CLERK_ISSUER: https://example.invalid
+          HEPAID_BASE_URL: https://hepaid.example.invalid
+          HEPAID_SECRET_KEY: hp_test_sk_ci
+          HEPAID_WEBHOOK_SECRET: whsec_ci
+          DOJAH_BASE_URL: https://dojah.example.invalid
+          DOJAH_APP_ID: dojah_ci
+          DOJAH_SECRET_KEY: dojah_ci
+          SMTP_HOST: localhost
+          SMTP_USER: ci
+          SMTP_PASS: ci
+          SMTP_FROM: ci@example.invalid
+          INTERNAL_TICK_SECRET: ci-internal-secret
+          ENABLE_WORKERS: 'true'
+          ENABLE_SANDBOX_SIMULATION: 'true'
+
       - run: pnpm test
         env:
           NODE_ENV: test
