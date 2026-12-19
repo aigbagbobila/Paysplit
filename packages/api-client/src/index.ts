@@ -483,10 +483,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const body = text ? (JSON.parse(text) as unknown) : null;
     if (!response.ok) {
       const error = body as { code?: string; message?: string } | null;
+      const detail = error?.message ?? response.statusText ?? 'Request failed';
       throw new ApiError(
         response.status,
         error?.code ?? `http_${response.status}`,
-        error?.message ?? 'Request failed',
+        `${response.status} ${detail}`.trim(),
         body,
       );
     }

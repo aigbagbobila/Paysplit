@@ -51,7 +51,9 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: [env.WEB_ORIGIN],
     credentials: true,
-    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'],
+    optionsSuccessStatus: 204,
   });
 
   app.enableShutdownHooks();
