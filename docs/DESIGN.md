@@ -21,11 +21,16 @@ Where the implemented backend intentionally differs from or clarifies the origin
   bytes, dedupes and persists `webhook_events` (`RECEIVED`), enqueues `webhook.process`, and
   returns 2xx. The worker applies transfer events, or ingests the credit + notification and
   enqueues `split.run`. Replays return 2xx with `queued: false`.
-- **Single double-run rule (B1)**: a split run is triggered **only** by a pay-in. The webhook
-  path uses cycle key `payin:<payInId>`; manual runs use `manual:<userId>:<sha256(key)>`. The
-  scheduler **never** splits an arbitrary collection balance: each tick catches up pay-ins
-  still in `status='RECEIVED'` via the same `engine.runForPayIn(payInId)` path (same cycle
-  key) and advances `nextRunAt`; `/internal/tick` remains available for external cron.
+- **Single double-run rule (B1)**: a split run is triggered **only** by a pay-in, and every
+  path uses the same cycle key `payin:<payInId>`. The webhook path splits the credit it
+  ingested; the manual button (`POST /splits/run`) applies the saved rules to the oldest
+  pay-in still in `status='RECEIVED'` under that same `payin:<payInId>` key and records the
+  request's `Idempotency-Key` (hashed) in `idempotency_keys` so a replay returns the same run.
+  When every credit is already split the manual run answers 400 `ALREADY_SPLIT`: leftover
+  collection money is never re-split, and a second click can never deduct the same salary
+  again. The scheduler **never** splits an arbitrary collection balance: each tick catches up
+  pay-ins still in `status='RECEIVED'` via the same `engine.runForPayIn(payInId)` path (same
+  cycle key) and advances `nextRunAt`; `/internal/tick` remains available for external cron.
   `jobs` are deduplicated by queue+dedupe key.
 - **Cross-instance lock (B2)**: `SplitEngineService` takes a transaction-scoped Postgres
   advisory lock (`pg_advisory_xact_lock(hashtext('split:' || userId))`), re-checks the cycle
@@ -231,7 +236,7 @@ erDiagram
 
 **pay_ins** — `id`, `user_id`, `collection_account_id`, `provider_transaction_id text unique`, `provider_reference`, `gross_kobo`, `provider_fee_kobo`, `net_kobo`, `sender_name`, `sender_account_last4`, `sender_bank_code`, `source` (`WEBHOOK|POLL|SANDBOX_SIM`), `occurred_at`, `created_at`. Unique on provider txn id is the "one credit → one split" guarantee.
 
-**split_runs** — `id`, `user_id`, `schedule_id null`, `pay_in_id null`, `cycle_key text unique` (e.g. `payin:<id>` or `manual:<idempotencyKey>`), `status` (`PENDING|PROCESSING|COMPLETED|PARTIALLY_COMPLETED|FAILED`), `gross_kobo`, `net_kobo`, `allocated_kobo`, `remainder_kobo`, `triggered_by` (`WEBHOOK|MANUAL|SANDBOX`), `started_at`, `finished_at`.
+**split_runs** — `id`, `user_id`, `schedule_id null`, `pay_in_id`, `cycle_key text unique` (`payin:<payInId>` for every path), `status` (`PENDING|PROCESSING|COMPLETED|PARTIALLY_COMPLETED|FAILED`), `gross_kobo`, `net_kobo`, `allocated_kobo`, `remainder_kobo`, `triggered_by` (`WEBHOOK|MANUAL|SANDBOX`), `started_at`, `finished_at`.
 
 **split_run_items** — `id`, `split_run_id`, `rule_id`, `destination_type`, `beneficiary_id`, `savings_wallet_id`, `priority`, `amount_kobo`, `status` (`PENDING|PROCESSING|SUCCEEDED|FAILED|SKIPPED|REVERSED`), `skip_reason`, `transfer_id null`, `created_at`. Unique `(split_run_id, rule_id)`.
 
@@ -336,14 +341,22 @@ allocate(grossKobo: bigint, rules: Rule[]): Allocation[]
       if i > len * 2: break
   // leftOver is now the unallocated remainder
 
-  // 4. keep only what the collection can fund, by priority
+  // 4. keep only what the collection can fund, by priority; all or nothing
   available = lockedCollectionBalance
   funded = []
+  halted = false
   for a in out sorted by priority asc:
-      if available >= a.amount: funded.push(a); available -= a.amount
-      else if available >= 100: funded.push(partial(a, available)); available = 0
-      else funded.push(skipped(a, "insufficient funds"))
-  remainder = available
+      if halted or available < a.amount:
+          // once a rule cannot be covered, it and every later rule are skipped
+          halted = true
+          funded.push(skipped(a, "insufficient_funds"))
+      else if a.amount == 0:
+          funded.push(skipped(a, "zero_amount"))
+      else if a.amount < 100:
+          funded.push(skipped(a, "below_minimum"))
+      else:
+          funded.push(funded(a, a.amount)); available -= a.amount
+  remainder = gross - Σ funded.amount
   return { funded, remainder }
 ```
 
@@ -352,7 +365,8 @@ Invariants property-tested with fast-check over random gross values, rule counts
 ```
 Σ funded.amount + Σ skipped.amount + remainder == gross
 Σ funded.amount <= gross
-every funded.amount >= 100 (or item is SKIPPED)
+every funded.amount == requested and >= 100 (a rule is paid in full or not at all)
+once a rule is SKIPPED for INSUFFICIENT_FUNDS, every later rule is SKIPPED too
 Σ pct amounts <= floor(gross × pctTotal / 10000) + (#pct rules)
 no funded.amount exceeds that rule's exact share by more than 1 kobo
 order of funding is priority order
@@ -360,7 +374,7 @@ order of funding is priority order
 
 ### Shortfall behaviour (documented in the UI)
 
-If gross < fixed total (or fees eat the difference), items are funded strictly by priority: full, then one partial item (if ≥ ₦1), then `SKIPPED` with reason `INSUFFICIENT_PAYIN`. The run finishes `PARTIALLY_COMPLETED`, the dashboard says exactly which rules were not funded and by how much, and nothing is retried automatically. Savings is a destination like any other and participates in priority; if the user wants savings protected, they order it first.
+If gross < fixed total (or fees eat the difference), rules are funded strictly by priority and **all or nothing**: a rule is either paid in full or `SKIPPED`. Once the remaining balance cannot cover a rule, that rule and every later rule are skipped with reason `INSUFFICIENT_FUNDS` and the money stays in the collection account — there is never a partial deduction. The run finishes `PARTIALLY_COMPLETED` (or `COMPLETED` when nothing was skipped), a notification says how much was split and how much stayed in the collection, and nothing is retried automatically. Savings is a destination like any other and participates in priority; if the user wants savings protected, they order it first. Each salary credit is split once, so clicking "Run split now" after the automatic split answers `ALREADY_SPLIT` instead of applying the rules to the remainder a second time.
 
 ---
 
@@ -368,7 +382,7 @@ If gross < fixed total (or fees eat the difference), items are funded strictly b
 
 **Keys.** `provider_reference = ps_<splitRunId>_<ruleId>` and `idempotencyKey = ps_idem_<splitRunId>_<ruleId>` — deterministic, ≤255 chars, unique in `transfers`. Replaying a run or a retry reuses them, so HePaid returns the stored transfer and nothing is paid twice. HePaid answers `Idempotent-Replayed: true`, which we record.
 
-**Split run uniqueness.** `split_runs.cycle_key` unique. Values: `payin:<payInId>` (webhook path), `manual:<userId>:<Idempotency-Key header>` (manual button), `sim:<payInId>`. The webhook handler inserts the pay-in and the run in one transaction; a duplicate event or a poller that finds the same credit hits the unique constraint and becomes a no-op.
+**Split run uniqueness.** `split_runs.cycle_key` unique, always `payin:<payInId>`: the webhook worker, the scheduler catch-up and the manual button all split the pay-in under the same key, so one salary credit can produce at most one run. A duplicate event, a poller that finds the same credit, a scheduler tick in the same cycle or a second manual click hits the same key and returns the existing run (or, for a manual click after the split, 400 `ALREADY_SPLIT`) instead of deducting again. Manual requests additionally record `manual:<userId>:<sha256(Idempotency-Key)>` in `idempotency_keys` so the same header always returns the same run.
 
 **Run concurrency.** `SELECT pg_try_advisory_xact_lock(hashtext('split:' || userId))` before work; second concurrent run returns 409 `run_in_progress`. Collection row is then locked `FOR UPDATE` for the allocation.
 

@@ -322,6 +322,7 @@ function dashboard(state: State) {
 function buildPreview(state: State, grossKobo: string, rules: Array<Record<string, unknown>>) {
   const gross = BigInt(grossKobo);
   let remaining = gross;
+  let halted = false;
   const lines = rules
     .filter((rule) => rule.enabled !== false)
     .map((rule, index) => {
@@ -329,7 +330,19 @@ function buildPreview(state: State, grossKobo: string, rules: Array<Record<strin
       const requested = isFixed
         ? BigInt(String(rule.fixedAmountKobo ?? '0'))
         : (gross * BigInt(Number(rule.percentBps ?? 0))) / 10000n;
-      const amount = requested > remaining ? remaining : requested;
+      let status: 'FUNDED' | 'SKIPPED';
+      let skipReason: string | undefined;
+      if (requested <= 0n) {
+        status = 'SKIPPED';
+        skipReason = 'ZERO_AMOUNT';
+      } else if (!halted && requested <= remaining) {
+        status = 'FUNDED';
+      } else {
+        status = 'SKIPPED';
+        skipReason = 'INSUFFICIENT_FUNDS';
+        halted = true;
+      }
+      const amount = status === 'FUNDED' ? requested : 0n;
       remaining -= amount;
       const dest = String(rule.destinationType);
       const wallet = state.wallets[0];
@@ -352,7 +365,8 @@ function buildPreview(state: State, grossKobo: string, rules: Array<Record<strin
               },
         requestedKobo: requested.toString(),
         amountKobo: amount.toString(),
-        status: amount === requested ? 'FUNDED' : 'PARTIAL',
+        status,
+        ...(skipReason ? { skipReason } : {}),
       };
     });
   const allocated = gross - remaining;
@@ -531,6 +545,12 @@ export async function installMockApi(page: Page): Promise<{ state: State }> {
     if (path === '/splits/run' && method === 'POST') {
       if (state.kyc !== 'VERIFIED') {
         return json(route, 403, { code: 'KYC_REQUIRED', message: 'Verify your identity before payouts.' });
+      }
+      if (state.splitDone) {
+        return json(route, 400, {
+          code: 'ALREADY_SPLIT',
+          message: 'This salary has already been split.',
+        });
       }
       state.splitDone = true;
       return json(route, 202, {

@@ -147,7 +147,7 @@ export interface PreviewLine {
     | { type: 'SAVINGS'; id: string; name: string };
   requestedKobo: Kobo;
   amountKobo: Kobo;
-  status: 'FUNDED' | 'PARTIAL' | 'SKIPPED';
+  status: 'FUNDED' | 'SKIPPED';
   skipReason?: string;
 }
 

@@ -128,19 +128,46 @@ describe('allocate', () => {
     expect(result.warnings.map((w) => w.code)).toContain('UNDER_ALLOCATED');
   });
 
-  it('funds strictly by priority when the pay-in is short', () => {
+  it('pays full rules by priority and skips the rest when the pay-in is short', () => {
     const result = allocate(3_000n, [fixed('a', 1, 2_000n), fixed('b', 2, 2_000n)]);
     expect(result.lines[0]).toMatchObject({ ruleId: 'a', amountKobo: 2_000n, status: 'FUNDED' });
     expect(result.lines[1]).toMatchObject({
       ruleId: 'b',
-      amountKobo: 1_000n,
-      status: 'PARTIAL',
+      amountKobo: 0n,
+      status: 'SKIPPED',
+      skipReason: 'INSUFFICIENT_FUNDS',
     });
-    expect(result.remainderKobo).toBe(0n);
+    expect(result.allocatedKobo).toBe(2_000n);
+    expect(result.remainderKobo).toBe(1_000n);
     expect(result.warnings.map((w) => w.code)).toContain('OVER_ALLOCATED');
   });
 
-  it('skips a partial that is below the provider minimum', () => {
+  it('skips a rule the balance cannot cover instead of deducting part of it', () => {
+    const result = allocate(10_000n, [
+      fixed('rent', 1, 5_000n),
+      fixed('school', 2, 8_000n),
+    ]);
+    expect(result.lines[0]).toMatchObject({ ruleId: 'rent', amountKobo: 5_000n, status: 'FUNDED' });
+    expect(result.lines[1]).toMatchObject({
+      ruleId: 'school',
+      requestedKobo: 8_000n,
+      amountKobo: 0n,
+      status: 'SKIPPED',
+      skipReason: 'INSUFFICIENT_FUNDS',
+    });
+    expect(result.allocatedKobo).toBe(5_000n);
+    expect(result.remainderKobo).toBe(5_000n);
+  });
+
+  it('deducts nothing when the first rule is out of reach', () => {
+    const result = allocate(10_000n, [fixed('rent', 1, 15_000n), percent('mum', 2, 1000)]);
+    expect(result.lines.map((line) => line.status)).toEqual(['SKIPPED', 'SKIPPED']);
+    expect(result.lines.every((line) => line.skipReason === 'INSUFFICIENT_FUNDS')).toBe(true);
+    expect(result.allocatedKobo).toBe(0n);
+    expect(result.remainderKobo).toBe(10_000n);
+  });
+
+  it('skips a rule that is below the provider minimum', () => {
     const result = allocate(150n, [fixed('a', 1, 100n), fixed('b', 2, 100n)]);
     expect(result.lines[0]).toMatchObject({ amountKobo: 100n, status: 'FUNDED' });
     expect(result.lines[1]).toMatchObject({
@@ -161,10 +188,22 @@ describe('allocate', () => {
     expect(result.remainderKobo).toBe(10_000n);
   });
 
+  it('keeps paying lower rules after a dust percentage was skipped', () => {
+    const result = allocate(10_000n, [percent('dust', 1, 1), fixed('rent', 2, 5_000n)]);
+    expect(result.lines[0]).toMatchObject({ status: 'SKIPPED', skipReason: 'BELOW_MINIMUM' });
+    expect(result.lines[1]).toMatchObject({ status: 'FUNDED', amountKobo: 5_000n });
+    expect(result.allocatedKobo).toBe(5_000n);
+  });
+
   it('never spends more than the available balance', () => {
-    const result = allocate(10_000n, [fixed('a', 1, 6_000n), fixed('b', 2, 6_000n)], 4_000n);
-    expect(result.allocatedKobo).toBe(4_000n);
-    expect(result.remainderKobo).toBe(6_000n);
+    const result = allocate(10_000n, [fixed('a', 1, 6_000n), fixed('b', 2, 6_000n)], 7_000n);
+    expect(result.allocatedKobo).toBe(6_000n);
+    expect(result.lines[1]?.status).toBe('SKIPPED');
+    expect(result.remainderKobo).toBe(4_000n);
+
+    const tooSmall = allocate(10_000n, [fixed('a', 1, 6_000n)], 4_000n);
+    expect(tooSmall.allocatedKobo).toBe(0n);
+    expect(tooSmall.remainderKobo).toBe(10_000n);
   });
 
   it('rejects invalid rules', () => {
@@ -225,13 +264,27 @@ describe('allocation invariants (property)', () => {
         expect(result.remainderKobo >= 0n).toBe(true);
         expect(result.allocatedKobo <= gross).toBe(true);
 
-        let sawSkip = false;
+        let halted = false;
         for (const line of result.lines) {
-          expect(line.amountKobo <= line.requestedKobo).toBe(true);
-          if (line.status === 'SKIPPED') sawSkip = true;
-          // Once a line is skipped, no later line may receive money.
-          if (sawSkip) expect(line.amountKobo).toBe(0n);
-          if (line.amountKobo > 0n) expect(line.amountKobo >= 100n).toBe(true);
+          expect(line.requestedKobo >= 0n).toBe(true);
+          if (halted) {
+            // Once the balance cannot cover a rule, no later rule may receive money.
+            expect(line.status).toBe('SKIPPED');
+            expect(line.skipReason).toBe('INSUFFICIENT_FUNDS');
+            expect(line.amountKobo).toBe(0n);
+            continue;
+          }
+          if (line.status === 'FUNDED') {
+            // Rules are paid exactly or not at all.
+            expect(line.amountKobo).toBe(line.requestedKobo);
+            expect(line.amountKobo >= 100n).toBe(true);
+            continue;
+          }
+          expect(line.amountKobo).toBe(0n);
+          expect(['ZERO_AMOUNT', 'BELOW_MINIMUM', 'INSUFFICIENT_FUNDS']).toContain(
+            line.skipReason,
+          );
+          if (line.skipReason === 'INSUFFICIENT_FUNDS') halted = true;
         }
 
         for (const line of result.lines) {

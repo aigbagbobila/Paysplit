@@ -27,10 +27,12 @@ export class SplitEngineController {
   @UseGuards(DisbursementGuard)
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   @ApiOperation({
-    summary: 'Split the current collection balance with the saved rules',
+    summary: 'Split the next unsplit salary credit with the saved rules',
     description:
-      'Requires VERIFIED KYC. The same Idempotency-Key always returns the same run. ' +
-      'Savings move by ledger entry; beneficiaries are paid through HePaid.',
+      'Requires VERIFIED KYC. Applies the saved rules once to the oldest salary credit that has not been split yet; ' +
+      'a salary credit splits at most once, so leftover collection money is never re-split. ' +
+      'Fails with 400 ALREADY_SPLIT when every credit is already split, or NO_BALANCE when no salary credit exists. ' +
+      'The same Idempotency-Key always returns the same run. Savings move by ledger entry; beneficiaries are paid through HePaid.',
   })
   run(
     @CurrentUser() user: AuthenticatedUser,

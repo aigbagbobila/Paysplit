@@ -268,8 +268,46 @@ describe('DB integration — split engine, ledger and idempotency', () => {
     expect(await f.ledger.getBalance(PROVIDER_FEE_EXPENSE)).toBe(1_205_000n);
   });
 
-  it('truncates by priority and skips unfunded rules when the pay-in is short', async () => {
-    const user = await createTestUser(f, 'short');
+  it('skips a fixed rule the salary cannot cover instead of deducting part of it', async () => {
+    const user = await createTestUser(f, 'short-fixed');
+    await setRules(user, [
+      { kind: 'FIXED', amount: 5_000_000n, destination: 'SAVINGS' },
+      { kind: 'FIXED', amount: 8_000_000n, destination: 'BENEFICIARY' },
+    ]);
+    await creditPayIn(f, user, { grossKobo: 10_000_000n, feeKobo: 200_000n });
+
+    const run = await f.engine.runManual(user.id, 'idem-short-fixed');
+
+    expect(run.status).toBe('PARTIALLY_COMPLETED');
+    expect(run.grossKobo).toBe('10000000');
+    expect(run.allocatedKobo).toBe('5000000');
+    expect(run.remainderKobo).toBe('5000000');
+    expect(run.items[0]).toMatchObject({
+      destinationType: 'SAVINGS',
+      requestedKobo: '5000000',
+      amountKobo: '5000000',
+      status: 'SUCCEEDED',
+    });
+    expect(run.items[1]).toMatchObject({
+      destinationType: 'BENEFICIARY',
+      requestedKobo: '8000000',
+      amountKobo: '0',
+      status: 'SKIPPED',
+      skipReason: 'INSUFFICIENT_FUNDS',
+    });
+    expect(await f.ledger.getBalance(savingsAccountCode(user.id, user.walletId))).toBe(
+      5_000_000n,
+    );
+    expect(await f.prisma.transfer.count({ where: { userId: user.id } })).toBe(0);
+    expect(await collectionBalance(f, user.id)).toBe(5_000_000n);
+    const notifications = await f.prisma.notification.findMany({
+      where: { userId: user.id },
+    });
+    expect(notifications.some((n) => n.title === 'Some rules were skipped')).toBe(true);
+  });
+
+  it('deducts nothing when the salary cannot cover the first rule', async () => {
+    const user = await createTestUser(f, 'unfunded');
     await setRules(user, [
       { kind: 'FIXED', amount: 5_000_000n, destination: 'SAVINGS' },
       { kind: 'FIXED', amount: 3_000_000n, destination: 'BENEFICIARY' },
@@ -278,33 +316,44 @@ describe('DB integration — split engine, ledger and idempotency', () => {
 
     const run = await f.engine.runManual(user.id, 'idem-short');
 
+    expect(run.status).toBe('PARTIALLY_COMPLETED');
     expect(run.grossKobo).toBe('1000000');
-    expect(run.allocatedKobo).toBe('1000000');
-    expect(run.remainderKobo).toBe('0');
-    expect(run.items[0]).toMatchObject({
-      destinationType: 'SAVINGS',
-      requestedKobo: '5000000',
-      amountKobo: '1000000',
-      status: 'SUCCEEDED',
-    });
-    expect(run.items[1]).toMatchObject({
-      destinationType: 'BENEFICIARY',
-      amountKobo: '0',
-      status: 'SKIPPED',
-      skipReason: 'INSUFFICIENT_FUNDS',
-    });
-    expect(await collectionBalance(f, user.id)).toBe(0n);
-    expect(await f.ledger.getBalance(savingsAccountCode(user.id, user.walletId))).toBe(
-      1_000_000n,
-    );
+    expect(run.allocatedKobo).toBe('0');
+    expect(run.remainderKobo).toBe('1000000');
+    expect(run.items.map((item) => item.status)).toEqual(['SKIPPED', 'SKIPPED']);
+    expect(run.items.every((item) => item.skipReason === 'INSUFFICIENT_FUNDS')).toBe(true);
+    expect(await collectionBalance(f, user.id)).toBe(1_000_000n);
+    expect(await f.ledger.getBalance(savingsAccountCode(user.id, user.walletId))).toBe(0n);
     expect(await f.prisma.transfer.count({ where: { userId: user.id } })).toBe(0);
 
-    await expect(f.engine.runManual(user.id, 'idem-short-again')).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(f.engine.runManual(user.id, 'idem-short-again')).rejects.toMatchObject({
+      status: 400,
+    });
   });
 
-  it('refuses a run with no collection balance', async () => {
+  it('never deducts again when a manual run is repeated after the salary was split', async () => {
+    const user = await createTestUser(f, 'no-double', { withRules: true });
+    await creditPayIn(f, user);
+
+    const first = await f.engine.runManual(user.id, 'idem-first-click');
+    const walletAfterFirst = await f.ledger.getBalance(user.walletLedgerCode);
+    const collectionAfterFirst = await collectionBalance(f, user.id);
+
+    const error = await f.engine
+      .runManual(user.id, 'idem-second-click')
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getResponse()).toMatchObject({ code: 'ALREADY_SPLIT' });
+
+    expect(first.status).toBe('COMPLETED');
+    expect(await f.prisma.splitRun.count({ where: { userId: user.id } })).toBe(1);
+    expect(f.hepaid.createTransferCalls).toHaveLength(1);
+    expect(await f.ledger.getBalance(user.walletLedgerCode)).toBe(walletAfterFirst);
+    expect(await collectionBalance(f, user.id)).toBe(collectionAfterFirst);
+    expect(await f.prisma.idempotencyKey.count({ where: { userId: user.id } })).toBe(1);
+  });
+
+  it('refuses a run with no salary credit', async () => {
     const user = await createTestUser(f, 'empty', { withRules: true });
     await expect(f.engine.runManual(user.id, 'idem-empty-key')).rejects.toMatchObject({
       status: 400,

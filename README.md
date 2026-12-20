@@ -204,24 +204,35 @@ when this month's run has passed. Days are limited to 1–28 so every month is v
 
 | Endpoint                      | Purpose                                                                           |
 | ----------------------------- | --------------------------------------------------------------------------------- |
-| `POST /splits/run`            | Split the current collection balance; requires `Idempotency-Key` and VERIFIED KYC |
+| `POST /splits/run`            | Apply the saved rules once to the oldest unsplit salary credit; requires `Idempotency-Key` and VERIFIED KYC |
 | `GET /splits/runs`            | Recent runs with item and transfer statuses                                       |
 | `GET /splits/runs/:id`        | One run                                                                           |
 | `POST /transfers/:id/refresh` | Poll HePaid for a transfer and apply the result                                   |
 
-A manual run snapshots the collection balance, loads the enabled rules, and runs the same
-`allocate` used by preview. It creates a `SplitRun` plus one item per rule inside a serializable
-transaction, then executes the items: savings destinations move money by an internal ledger
-entry (`collection` → `savings:<wallet>`), and beneficiary destinations create a HePaid transfer.
-Skipped lines are recorded with their reason, and the unallocated remainder stays in the
-collection account. Array order from the rule builder is the funding order.
+A salary credit is split at most once. Automatic splits, scheduler catch-up and the manual
+`POST /splits/run` all split a pay-in under the same cycle key (`payin:<payInId>`), and the
+manual endpoint picks the oldest pay-in still waiting to be split — it never re-splits what
+is left in the collection account. When every credit is already split it answers
+`400 ALREADY_SPLIT`; when there is no credit yet it answers `400 NO_BALANCE`.
 
-The run cycle key is derived from the user and the `Idempotency-Key`, so retries return the same
-run instead of paying twice. A transaction-scoped Postgres advisory lock
-(`pg_advisory_xact_lock(hashtext('split:' || userId))`), an in-transaction cycle-key re-check and
-serializable retries serialize runs across API instances; the negative-balance trigger remains
-the backstop. Manual idempotency records are persisted in `idempotency_keys` (24h TTL cleanup)
-while `split_runs.cycle_key` stays the permanent double-spend guard.
+A run loads the enabled rules and the pay-in's gross amount and uses the same `allocate` as
+preview. Allocation is **all-or-nothing**: each rule is paid in full or skipped. Rules are
+funded in priority order, and once the balance cannot cover a rule, that rule and every rule
+after it are `SKIPPED` with `INSUFFICIENT_FUNDS`, so a partial amount is never deducted. The
+run creates a `SplitRun` plus one item per rule inside a serializable transaction, then
+executes the items: savings destinations move money by an internal ledger entry
+(`collection` → `savings:<wallet>`), and beneficiary destinations create a HePaid transfer.
+Skipped lines are recorded with their reason, and the unallocated remainder stays in the
+collection account. Array order from the rule builder is the funding order. A run that
+skipped rules for insufficient funds finishes `PARTIALLY_COMPLETED` and notifies the user
+how much was split and how much stayed in the collection account.
+
+Retries of a manual request with the same `Idempotency-Key` return the same run instead of
+paying twice, and a transaction-scoped Postgres advisory lock
+(`pg_advisory_xact_lock(hashtext('split:' || userId))`), an in-transaction cycle-key re-check
+and serializable retries serialize runs across API instances; the negative-balance trigger
+remains the backstop. Manual idempotency records are persisted in `idempotency_keys` (24h TTL
+cleanup) while `split_runs.cycle_key` stays the permanent double-spend guard.
 
 Transfers are written before the provider call: a `PENDING` transfer row, the initiation journal
 (debit collection + fee expense, credit provider balance) and the item's `PROCESSING` state are
@@ -261,10 +272,12 @@ default 4). A provider `429` with `Retry-After` penalizes the limiter and surfac
 | `GET /pay-ins`          | Recent salary credits (`?limit=1–50`)                                                             |
 | `GET /transfers/:id`    | Transfer detail with recipient and run                                                            |
 
-**One double-run rule:** a split run is triggered only by a pay-in. Webhooks ingest the pay-in
-and enqueue `split.run` with cycle key `payin:<payInId>`; the worker executes the split and the
-pay-in is deduplicated by provider transaction id, so replays are harmless. If the user has no
-rules the run is skipped and the pay-in stays in the collection account.
+**One double-run rule:** a split run is triggered only by a pay-in, under cycle key
+`payin:<payInId>`. Webhooks ingest the pay-in and enqueue `split.run`; the worker executes the
+split and the pay-in is deduplicated by provider transaction id, so replays are harmless. The
+manual endpoint and scheduler catch-up apply the rules to pay-ins still unsplit under the same
+key, so a salary can never be split twice. If the user has no rules the run is skipped and the
+pay-in stays in the collection account.
 
 `POST /internal/tick` is public but requires the shared `INTERNAL_TICK_SECRET` compared in
 constant time. Each tick finds enabled schedules whose `nextRunAt` is due (up to 25) and calls
@@ -401,8 +414,9 @@ treated as unset.
 - All amounts are `bigint` kobo with an explicit currency. `packages/shared/src/money.ts` has no
   float path and parses/format without `Number` arithmetic.
 - Split allocation is pure: percentages of gross with floor, leftover kobo by largest remainder
-  (tie-break priority), fixed amounts exact, funding truncated strictly by priority, unallocated
-  remainder left in the collection account.
+  (tie-break priority), fixed amounts exact, rules funded strictly by priority and all or
+  nothing (a rule is paid in full or skipped; once one cannot be covered, it and every later
+  rule are `SKIPPED INSUFFICIENT_FUNDS`), unallocated remainder left in the collection account.
 - Double-entry postings are built and balanced in `apps/api/src/ledger/postings.ts`; the migration
   adds deferred constraint triggers that reject unbalanced entries, forbid UPDATE/DELETE on
   `ledger_lines`, and stop asset/liability accounts going negative.
@@ -411,9 +425,9 @@ treated as unset.
 
 ## Testing
 
-API suite (`pnpm --filter @paysplit/api test`): **33 test files passed, 183 tests passed**
-(plus one remote-only race file skipped locally). Shared package: **3 test files, 31 tests**.
-Web unit tests (`pnpm --filter @paysplit/web test`): **2 test files, 19 tests**. Playwright
+API suite (`pnpm --filter @paysplit/api test`): **33 test files passed, 186 tests passed**
+(plus one remote-only race file skipped locally). Shared package: **3 test files, 34 tests**.
+Web unit tests (`pnpm --filter @paysplit/web test`): **3 test files, 21 tests**. Playwright
 flows and axe accessibility checks (`pnpm --filter @paysplit/web test:e2e`): **7/7 pass**
 (4 axe checks + 3 flows, including camera selfie capture with a fake media stream) against a
 stateful mocked API. CI also starts a real Postgres service,
@@ -422,7 +436,7 @@ the `REMOTE_TEST_DATABASE_URL` two-connection race test, checks the generated AP
 stale, and runs the Playwright/axe suite.
 
 - `shared` — Money (precision, parsing, formatting), allocation (worked example, rounding,
-  priority shortfall, provider minimum, 500-case property test), state machines.
+  all-or-nothing priority shortfall, provider minimum, 500-case property test), state machines.
 - `api` — ledger postings and pay-in journal balance, HePaid webhook HMAC (tampering, wrong
   secret, stale timestamp), credit-event mapping, pay-in idempotency, collection-account gating
   and duplicate recovery, savings archive rules, beneficiary name enquiry/duplicate/archive

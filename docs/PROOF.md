@@ -115,6 +115,27 @@ Observed later on 2026-12-20 (display-name, camera-selfie and 413 fixes, commit 
 - CI on the new commit: GitHub Actions check `verify` completed `success` on `68c26f7`
   ([run 50618454768](https://github.com/aigbagbobila/Paysplit/actions/runs/50618454768)).
 
+Observed later on 2026-12-20 (fix: a split rule must never deduct more than once or a partial amount):
+
+- Root cause: `POST /splits/run` used to apply the saved rules again to whatever was left in
+  the collection account under a fresh cycle key, so after the automatic split on a salary
+  credit, clicking "Run split now" deducted the rules a second time (and funded a partial
+  amount when the remainder was smaller than a fixed rule). `allocate` now pays every rule in
+  full or skips it, and once a rule cannot be covered it and every later rule are
+  `SKIPPED INSUFFICIENT_FUNDS`.
+- Every split path (webhook worker, scheduler catch-up, manual button) now splits a pay-in
+  under the same `payin:<payInId>` cycle key. The manual run picks the oldest pay-in still
+  `RECEIVED` and answers `400 ALREADY_SPLIT` when every credit is already split (or
+  `NO_BALANCE` when none exists), so leftover collection money is never re-split.
+- API: **33 test files passed, 186 tests passed** (1 remote-only race file skipped). Shared:
+  **3 test files, 34 tests passed**. Web unit: **3 test files, 21 tests passed**; workspace
+  `typecheck` and `lint` pass. OpenAPI regenerated (`POST /splits/run` description only).
+- New integration coverage in `splits.integration.test.ts`: a fixed rule the salary cannot
+  cover is skipped instead of partially deducted (`PARTIALLY_COMPLETED`, notification "Some
+  rules were skipped"); when the first rule is out of reach nothing moves; a second manual run
+  after the salary was split answers `ALREADY_SPLIT` with no extra run, payout or balance
+  change.
+
 Executed coverage highlights:
 
 - Ledger postings, pay-in journal, append-only/negative-balance triggers (via DB integration).
@@ -123,7 +144,9 @@ Executed coverage highlights:
   same provider transaction (no double split), concurrent same-cycle manual runs produce one
   run and one debit, credit + scheduler tick creates one run, scheduler catch-up runs once
   then advances, transfer failure returns principal + fee, reversal keeps fee spent,
-  insufficient funds truncates by priority, unverified user cannot disburse.
+  insufficient funds skips the short rule and all later rules without a partial deduction,
+  a second manual run after the salary was split answers `ALREADY_SPLIT`, unverified user
+  cannot disburse.
 - **DB integration — cross-user authorization**: beneficiaries, rules, runs, transfers,
   pay-ins/receipts, notifications, settings, savings/collection, statements, unified
   transactions and profile/onboarding all return 404/scoped results for another user's ids.

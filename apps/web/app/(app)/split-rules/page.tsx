@@ -334,10 +334,14 @@ export default function SplitRulesPage() {
   const runMutation = useMutation({
     mutationFn: (key: string) => api.runSplit(key),
     onSuccess: (run) => {
+      const allocated = BigInt(run.allocatedKobo);
       toast({
-        title: 'Split run created',
-        description: `${formatKobo(run.allocatedKobo)} allocated, ${formatKobo(run.remainderKobo)} left in your collection account.`,
-        variant: 'success',
+        title: allocated > 0n ? 'Split run created' : 'No rule could be paid',
+        description:
+          allocated > 0n
+            ? `${formatKobo(run.allocatedKobo)} allocated, ${formatKobo(run.remainderKobo)} left in your collection account.`
+            : `The salary did not cover your first rule, so nothing moved and ${formatKobo(run.remainderKobo)} stays in your collection account.`,
+        variant: allocated > 0n ? 'success' : 'info',
       });
       setRunOpen(false);
       setRunError(null);
@@ -928,8 +932,10 @@ export default function SplitRulesPage() {
                 Split now
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Moves the collection balance with your saved rules. Wallet shares move inside
-                PaySplit. Recipient shares are paid through HePaid (test mode).
+                Runs your saved rules on any salary credit that has not been split yet. Each salary
+                is split once, so leftover money stays in your collection account until your next
+                salary. Wallet shares move inside PaySplit; recipient shares are paid through HePaid
+                (test mode).
               </p>
               <div className="mt-3 flex items-center justify-between rounded-lg border border-white bg-white/80 px-3 py-2 text-xs">
                 <span className="text-slate-600">Collection balance</span>
@@ -954,7 +960,7 @@ export default function SplitRulesPage() {
           if (!runMutation.isPending) setRunOpen(false);
         }}
         title="Run a split now?"
-        description="This uses your saved rules and the current collection balance."
+        description="This applies your saved rules to your next unsplit salary credit."
         footer={
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button
@@ -983,7 +989,7 @@ export default function SplitRulesPage() {
       >
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-            <span className="text-slate-600">Amount in collection account</span>
+            <span className="text-slate-600">Collection balance right now</span>
             <span className="font-semibold text-slate-900">
               {collectionBalanceKobo !== null ? formatKobo(collectionBalanceKobo) : '—'}
             </span>
@@ -995,9 +1001,10 @@ export default function SplitRulesPage() {
             </span>
           </div>
           <p className="text-xs leading-relaxed text-slate-600">
-            Rules run in priority order. If the balance does not cover every share, lower
-            priority rules are skipped or partly paid. The remainder stays in your collection
-            account. Test mode only: no real money leaves PaySplit.
+            Rules run in priority order. Each rule is paid in full or skipped: if the salary cannot
+            cover a rule, that rule and the rules after it are skipped and the money stays in your
+            collection account. Each salary credit is split once, so a second run never deducts the
+            same salary again. Test mode only: no real money leaves PaySplit.
           </p>
           {dirty ? (
             <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
@@ -1010,9 +1017,22 @@ export default function SplitRulesPage() {
             </p>
           ) : null}
           {runError ? (
-            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+            <div
+              role="alert"
+              className={
+                runErrorCode === 'ALREADY_SPLIT' || runErrorCode === 'NO_BALANCE'
+                  ? 'rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900'
+                  : 'rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800'
+              }
+            >
               <p className="font-semibold">
-                {runErrorCode === 'KYC_REQUIRED' ? 'Identity verification required' : 'Split could not run'}
+                {runErrorCode === 'KYC_REQUIRED'
+                  ? 'Identity verification required'
+                  : runErrorCode === 'ALREADY_SPLIT'
+                    ? 'This salary was already split'
+                    : runErrorCode === 'NO_BALANCE'
+                      ? 'No salary credit to split yet'
+                      : 'Split could not run'}
               </p>
               <p className="mt-0.5 leading-relaxed">{runError}</p>
               {runErrorCode === 'KYC_REQUIRED' ? (
@@ -1036,9 +1056,8 @@ export default function SplitRulesPage() {
 }
 
 function PreviewPanel({ preview }: { preview: Preview }) {
-  const statusToneMap: Record<string, 'success' | 'warning' | 'neutral'> = {
+  const statusToneMap: Record<Preview['lines'][number]['status'], 'success' | 'neutral'> = {
     FUNDED: 'success',
-    PARTIAL: 'warning',
     SKIPPED: 'neutral',
   };
   return (

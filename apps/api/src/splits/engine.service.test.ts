@@ -70,6 +70,7 @@ describe('SplitEngineService.runManual', () => {
   const createItem = vi.fn();
   const findRules = vi.fn();
   const findPayIn = vi.fn();
+  const findPayInFirst = vi.fn();
   const findSchedule = vi.fn();
   const findRaced = vi.fn();
   const updatePayIn = vi.fn();
@@ -82,6 +83,8 @@ describe('SplitEngineService.runManual', () => {
   const postJournal = vi.fn();
   const initiate = vi.fn();
   const refreshRun = vi.fn();
+  const findIdempotency = vi.fn();
+  const upsertIdempotency = vi.fn();
   let service: SplitEngineService;
 
   beforeEach(() => {
@@ -89,10 +92,15 @@ describe('SplitEngineService.runManual', () => {
     findRunFirst.mockReset().mockResolvedValue(run);
     createRun.mockReset().mockResolvedValue({ id: 'run_1' });
     createItem.mockReset().mockResolvedValue({});
-    findPayIn.mockReset();
+    findPayIn
+      .mockReset()
+      .mockResolvedValue({ id: 'payin_1', userId: 'user_1', grossKobo: 6_000_000n });
+    findPayInFirst.mockReset().mockResolvedValue({ id: 'payin_1' });
     findSchedule.mockReset().mockResolvedValue(null);
     findRaced.mockReset().mockResolvedValue(null);
     updatePayIn.mockReset().mockResolvedValue({});
+    findIdempotency.mockReset().mockResolvedValue(null);
+    upsertIdempotency.mockReset().mockResolvedValue({});
     findRules.mockReset().mockResolvedValue([
       {
         id: 'rule_s',
@@ -144,9 +152,9 @@ describe('SplitEngineService.runManual', () => {
         splitRunItem: { create: createItem, update: updateItem, updateMany: updateManyItems },
         transfer: { findUnique: findTransfer },
         splitRule: { findMany: findRules },
-        payIn: { findUnique: findPayIn },
+        payIn: { findUnique: findPayIn, findFirst: findPayInFirst },
         paySchedule: { findUnique: findSchedule },
-        idempotencyKey: { upsert: vi.fn().mockResolvedValue({}) },
+        idempotencyKey: { upsert: upsertIdempotency, findUnique: findIdempotency },
         $transaction: vi.fn(async (callback: (tx: unknown) => unknown) =>
           callback({
             $executeRaw: vi.fn().mockResolvedValue(1),
@@ -171,17 +179,31 @@ describe('SplitEngineService.runManual', () => {
     );
   });
 
-  it('plans from the collection balance and executes savings and payouts', async () => {
+  it('splits the oldest unsplit salary credit and executes savings and payouts', async () => {
     const result = await service.runManual('user_1', 'idem-key-123');
 
+    expect(findPayInFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { userId: 'user_1', status: 'RECEIVED' } }),
+    );
     expect(createRun).toHaveBeenCalledWith({
       data: expect.objectContaining({
+        cycleKey: 'payin:payin_1',
+        payInId: 'payin_1',
         grossKobo: 6_000_000n,
         netKobo: 6_000_000n,
         triggeredBy: 'MANUAL',
         status: 'PROCESSING',
       }),
     });
+    expect(updatePayIn).toHaveBeenCalledWith({
+      where: { id: 'payin_1' },
+      data: { status: 'SPLIT_TRIGGERED' },
+    });
+    expect(upsertIdempotency).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ resourceId: 'run_1', endpoint: 'POST /splits/run' }),
+      }),
+    );
 
     const itemData = createItem.mock.calls.map(
       (call) => (call[0] as { data: { amountKobo: bigint; destinationType: string } }).data,
@@ -206,16 +228,28 @@ describe('SplitEngineService.runManual', () => {
   });
 
   it('returns the recorded run for a repeated idempotency key', async () => {
-    findRunUnique.mockResolvedValue(run);
-    await service.runManual('user_1', 'idem-key-123');
+    findIdempotency.mockResolvedValue({ resourceId: 'run_1' });
+    const result = await service.runManual('user_1', 'idem-key-123');
+    expect(createRun).not.toHaveBeenCalled();
+    expect(findPayInFirst).not.toHaveBeenCalled();
+    expect(result.id).toBe('run_1');
+  });
+
+  it('refuses to run again once the salary credit has been split', async () => {
+    findPayInFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'payin_1' });
+    const error = await service.runManual('user_1', 'idem-key-123').catch((caught) => caught);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getResponse()).toMatchObject({
+      code: 'ALREADY_SPLIT',
+    });
     expect(createRun).not.toHaveBeenCalled();
   });
 
-  it('refuses to run without a collection balance', async () => {
-    getBalance.mockResolvedValue(0n);
-    await expect(service.runManual('user_1', 'idem-key-123')).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+  it('refuses to run when no salary credit exists yet', async () => {
+    findPayInFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    const error = await service.runManual('user_1', 'idem-key-123').catch((caught) => caught);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).getResponse()).toMatchObject({ code: 'NO_BALANCE' });
     expect(createRun).not.toHaveBeenCalled();
   });
 

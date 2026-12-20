@@ -76,6 +76,13 @@ curl -fsS -X POST -H "Authorization: Bearer $CLERK_JWT" \
   -H "Idempotency-Key: demo-$(date +%s)" "$API_URL/splits/run"
 ```
 
+The manual split applies the saved rules to the oldest salary credit that has not been split
+yet, under the same `payin:<payInId>` cycle key as the automatic path. A salary credit is
+split once, so if the salary above was already auto-split this returns
+`400 ALREADY_SPLIT` (leftover collection money is never re-split). Rules are paid in full or
+skipped: when the salary cannot cover a rule, that rule and every later rule are skipped with
+`INSUFFICIENT_FUNDS` and the money stays in the collection account.
+
 ## Scheduler
 
 ```bash

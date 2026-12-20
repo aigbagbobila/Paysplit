@@ -49,7 +49,7 @@ export class SplitAllocationError extends Error {
   }
 }
 
-export type AllocationLineStatus = 'FUNDED' | 'PARTIAL' | 'SKIPPED';
+export type AllocationLineStatus = 'FUNDED' | 'SKIPPED';
 export type SkipReason = 'BELOW_MINIMUM' | 'INSUFFICIENT_FUNDS' | 'ZERO_AMOUNT';
 
 export interface AllocationLine {
@@ -163,9 +163,10 @@ export function validateSplitRules(rules: readonly AllocationRule[]): Validation
  * lower priority) without pushing any rule more than 1 kobo above its exact
  * share. Fixed amounts are exact.
  *
- * Funding then happens strictly by priority: a full item, then at most one
- * partial item if the remaining balance still covers the provider minimum,
- * then skipped items. Anything unspent stays in the collection account.
+ * Every rule is paid in full or not at all: never a partial amount. Funding
+ * walks the rules strictly by priority, and once the remaining balance cannot
+ * cover a rule, that rule and every rule after it are skipped so the money
+ * stays in the collection account.
  */
 export function allocate(
   grossKobo: bigint,
@@ -237,6 +238,7 @@ export function allocate(
 
   let remaining = spendable;
   let allocated = 0n;
+  let halted = false;
   const lines: AllocationLine[] = [];
 
   for (const rule of active) {
@@ -249,6 +251,11 @@ export function allocate(
       requestedKobo: wanted,
     };
 
+    if (halted || remaining < wanted) {
+      halted = true;
+      lines.push({ ...base, amountKobo: 0n, status: 'SKIPPED', skipReason: 'INSUFFICIENT_FUNDS' });
+      continue;
+    }
     if (wanted <= 0n) {
       lines.push({ ...base, amountKobo: 0n, status: 'SKIPPED', skipReason: 'ZERO_AMOUNT' });
       continue;
@@ -259,26 +266,16 @@ export function allocate(
       lines.push({ ...base, amountKobo: 0n, status: 'SKIPPED', skipReason: 'BELOW_MINIMUM' });
       continue;
     }
-    if (remaining >= wanted) {
-      lines.push({ ...base, amountKobo: wanted, status: 'FUNDED' });
-      remaining -= wanted;
-      allocated += wanted;
-      continue;
-    }
-    if (remaining >= MIN_TRANSFER_KOBO) {
-      lines.push({ ...base, amountKobo: remaining, status: 'PARTIAL' });
-      allocated += remaining;
-      remaining = 0n;
-      continue;
-    }
-    lines.push({ ...base, amountKobo: 0n, status: 'SKIPPED', skipReason: 'INSUFFICIENT_FUNDS' });
+    lines.push({ ...base, amountKobo: wanted, status: 'FUNDED' });
+    remaining -= wanted;
+    allocated += wanted;
   }
 
   const warnings: AllocationWarning[] = [];
   if (requestedTotal > grossKobo) {
     warnings.push({
       code: 'OVER_ALLOCATED',
-      message: 'Rules ask for more than this pay-in; lower priorities will be skipped or trimmed.',
+      message: 'Rules ask for more than this pay-in; rules the balance cannot cover are skipped.',
     });
   } else if (requestedTotal < grossKobo) {
     warnings.push({

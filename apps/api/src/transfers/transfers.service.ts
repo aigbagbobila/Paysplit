@@ -324,7 +324,7 @@ export class TransfersService {
   async refreshRunStatus(splitRunId: string): Promise<string | null> {
     const run = await this.prisma.splitRun.findUnique({
       where: { id: splitRunId },
-      include: { items: { select: { status: true, amountKobo: true } } },
+      include: { items: { select: { status: true, amountKobo: true, skipReason: true } } },
     });
     if (!run) return null;
 
@@ -334,10 +334,13 @@ export class TransfersService {
     );
     const failures = items.some((item) => item.status === 'FAILED' || item.status === 'REVERSED');
     const successes = items.some((item) => item.status === 'SUCCEEDED');
+    const unfunded = items.some(
+      (item) => item.status === 'SKIPPED' && item.skipReason === 'INSUFFICIENT_FUNDS',
+    );
 
     let next: 'PROCESSING' | 'COMPLETED' | 'PARTIALLY_COMPLETED' | 'FAILED';
     if (inFlight) next = 'PROCESSING';
-    else if (failures && successes) next = 'PARTIALLY_COMPLETED';
+    else if ((failures && successes) || unfunded) next = 'PARTIALLY_COMPLETED';
     else if (failures) next = 'FAILED';
     else next = 'COMPLETED';
 
@@ -378,11 +381,17 @@ export class TransfersService {
               body: `${amount} was split according to your rules.`,
             }
           : next === 'PARTIALLY_COMPLETED'
-            ? {
-                type: 'SPLIT_PARTIALLY_COMPLETED' as const,
-                title: 'Some payments failed',
-                body: `We split ${amount}, but one or more payouts failed. Failed amounts are back in your collection account.`,
-              }
+            ? failures
+              ? {
+                  type: 'SPLIT_PARTIALLY_COMPLETED' as const,
+                  title: 'Some payments failed',
+                  body: `We split ${amount}, but one or more payouts failed. Failed amounts are back in your collection account.`,
+                }
+              : {
+                  type: 'SPLIT_PARTIALLY_COMPLETED' as const,
+                  title: 'Some rules were skipped',
+                  body: `${formatKobo(allocated)} was split. The balance could not cover every rule, so ${formatKobo(run.grossKobo - allocated)} stayed in your collection account.`,
+                }
             : {
                 type: 'SPLIT_FAILED' as const,
                 title: 'Split could not complete',

@@ -91,19 +91,71 @@ export class SplitEngineService {
     private readonly transfers: TransfersService,
   ) {}
 
+  /**
+   * Manual "Run split now": applies the saved rules to the oldest salary
+   * credit that has not been split yet, under the same `payin:<payInId>`
+   * cycle key the automatic path uses. A salary credit never splits twice, so
+   * leftover collection money is never re-split and a second click can never
+   * deduct a rule again.
+   */
   async runManual(userId: string, idempotencyKey: string): Promise<SplitRunView> {
     const keyHash = createHash('sha256').update(idempotencyKey).digest('hex');
-    const cycleKey = `manual:${userId}:${keyHash}`;
-    const run = await this.runWithKey(userId, cycleKey, idempotencyKey, {
-      triggeredBy: 'MANUAL',
-    });
-    // Persist the API idempotency record (24h TTL cleanup); split_runs.cycle_key
+    const requestKey = `manual:${userId}:${keyHash}`;
+
+    // Persisted API idempotency record (24h TTL cleanup); split_runs.cycle_key
     // remains the permanent financial guard against double execution.
+    const replay = await this.prisma.idempotencyKey.findUnique({
+      where: { key: requestKey },
+      select: { resourceId: true },
+    });
+    if (replay?.resourceId) {
+      const existing = await this.prisma.splitRun.findFirst({
+        where: { id: replay.resourceId, userId },
+        select: { id: true },
+      });
+      if (existing) {
+        await this.executePending(existing.id, userId);
+        return this.getRun(userId, existing.id);
+      }
+    }
+
+    const unsplit = await this.prisma.payIn.findFirst({
+      where: { userId, status: 'RECEIVED' },
+      orderBy: { occurredAt: 'asc' },
+      select: { id: true },
+    });
+    if (!unsplit) {
+      const latest = await this.prisma.payIn.findFirst({
+        where: { userId },
+        orderBy: { occurredAt: 'desc' },
+        select: { id: true },
+      });
+      if (latest) {
+        throw new BadRequestException({
+          code: 'ALREADY_SPLIT',
+          message:
+            'This salary has already been split. Each salary is split once, so leftover money stays in your collection account until your next salary arrives.',
+        });
+      }
+      throw new BadRequestException({
+        code: 'NO_BALANCE',
+        message: 'There is no salary credit waiting to be split yet.',
+      });
+    }
+
+    const run = await this.splitPayIn(unsplit.id, 'MANUAL', idempotencyKey);
+    if (!run) {
+      throw new BadRequestException({
+        code: 'NO_BALANCE',
+        message: 'There is no salary credit waiting to be split yet.',
+      });
+    }
+
     try {
       await this.prisma.idempotencyKey.upsert({
-        where: { key: cycleKey },
+        where: { key: requestKey },
         create: {
-          key: cycleKey,
+          key: requestKey,
           userId,
           endpoint: 'POST /splits/run',
           resourceId: run.id,
@@ -118,31 +170,13 @@ export class SplitEngineService {
   }
 
   /**
-   * Called right after a pay-in is recorded. One pay-in can only ever create
-   * one run (`cycleKey = payin:<id>`), including across webhook retries.
+   * Automatic path: called right after a pay-in is recorded. Bad rule or
+   * balance states leave the pay-in unsplit for a later manual run or
+   * scheduler catch-up.
    */
   async runForPayIn(payInId: string): Promise<SplitRunView | null> {
-    const payIn = await this.prisma.payIn.findUnique({
-      where: { id: payInId },
-      select: { id: true, userId: true, grossKobo: true },
-    });
-    if (!payIn) return null;
-
-    // Link the run to the user's pay schedule (if any) for cycle reporting.
-    // The cycle key stays `payin:<payInId>`: the pay-in is the salary identity,
-    // so the webhook, a retry and the scheduler catch-up all converge on one run.
-    const schedule = await this.prisma.paySchedule.findUnique({
-      where: { userId: payIn.userId },
-      select: { id: true },
-    });
-
     try {
-      return await this.runWithKey(payIn.userId, `payin:${payIn.id}`, null, {
-        triggeredBy: 'WEBHOOK',
-        grossKobo: payIn.grossKobo,
-        payInId: payIn.id,
-        ...(schedule ? { scheduleId: schedule.id } : {}),
-      });
+      return await this.splitPayIn(payInId, 'WEBHOOK');
     } catch (error) {
       if (error instanceof BadRequestException) {
         this.logger.warn('Automatic split skipped; the pay-in stays unsplit');
@@ -150,6 +184,36 @@ export class SplitEngineService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Splits one salary credit under `payin:<payInId>`. The webhook worker, the
+   * scheduler catch-up and the manual button all converge here, so the pay-in
+   * is the salary identity and can only ever produce one run.
+   */
+  private async splitPayIn(
+    payInId: string,
+    triggeredBy: 'WEBHOOK' | 'MANUAL',
+    idempotencyKey: string | null = null,
+  ): Promise<SplitRunView | null> {
+    const payIn = await this.prisma.payIn.findUnique({
+      where: { id: payInId },
+      select: { id: true, userId: true, grossKobo: true },
+    });
+    if (!payIn) return null;
+
+    // Link the run to the user's pay schedule (if any) for cycle reporting.
+    const schedule = await this.prisma.paySchedule.findUnique({
+      where: { userId: payIn.userId },
+      select: { id: true },
+    });
+
+    return this.runWithKey(payIn.userId, `payin:${payIn.id}`, idempotencyKey, {
+      triggeredBy,
+      grossKobo: payIn.grossKobo,
+      payInId: payIn.id,
+      ...(schedule ? { scheduleId: schedule.id } : {}),
+    });
   }
 
   async getRun(userId: string, runId: string): Promise<SplitRunView> {
@@ -246,7 +310,7 @@ export class SplitEngineService {
         if (balance < MIN_TRANSFER_KOBO || grossKobo < MIN_TRANSFER_KOBO) {
           throw new BadRequestException({
             code: 'NO_BALANCE',
-            message: 'There is no collection balance to split.',
+            message: 'There is no salary credit waiting to be split yet.',
           });
         }
 

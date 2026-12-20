@@ -46,7 +46,7 @@ export function SimulateSalaryButton({
         ? 'That simulated credit already exists and was not added twice.'
         : result.ignored
           ? 'The simulated credit was ignored for this account.'
-          : 'Demo only: no provider funds moved. A split job is queued.';
+          : 'Demo only: no provider funds moved. If you have saved rules, the split runs automatically in a few seconds.';
       toast({
         title: result.payInId ? 'Simulated salary credit created' : 'Simulation returned no credit',
         description,
