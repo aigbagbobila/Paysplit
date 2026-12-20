@@ -22,6 +22,7 @@ import { SettingsService } from '../settings/settings.service';
 import { StatementsService } from '../statements/statements.service';
 import { TransactionsService } from '../transactions/transactions.service';
 import { BeneficiariesService } from '../beneficiaries/beneficiaries.service';
+import { BanksService } from '../banks/banks.service';
 import { BalanceReconcilerService } from '../jobs/balance-reconciler.service';
 import { JobQueueService } from '../jobs/job-queue.service';
 import { PayInPollerService } from '../jobs/payin-poller.service';
@@ -163,7 +164,7 @@ export function buildFixture(db: TestDatabase): TestFixture {
   const ledger = new LedgerService(prisma);
   const notifications = new NotificationsService(prisma, emailService);
   const accounts = new AccountsService(prisma, hepaid, ledger, audit);
-  const beneficiaries = new BeneficiariesService(prisma, hepaid, audit);
+  const beneficiaries = new BeneficiariesService(prisma, hepaid, new BanksService(hepaid), audit);
   const rules = new RulesService(prisma, audit, notifications);
   const transfers = new TransfersService(prisma, ledger, hepaid, TEST_ENV, notifications);
   const engine = new SplitEngineService(prisma, ledger, transfers);

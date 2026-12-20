@@ -10,10 +10,14 @@ import {
 import { Prisma } from '@prisma/client';
 import type { BeneficiaryStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import { BanksService } from '../banks/banks.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { HEPAID_CLIENT, HepaidError } from '../providers/hepaid/hepaid.client';
 import type { HepaidClient } from '../providers/hepaid/hepaid.client';
 import type { CreateBeneficiaryInput, UpdateBeneficiaryInput } from './beneficiaries.dto';
+
+const NAME_ENQUIRY_FAILED_MESSAGE =
+  'We could not confirm the name on that account. Check the bank and 10-digit account number; in test mode use the sandbox test account (Access Bank 044, 0123456789).';
 
 export interface BeneficiaryView {
   id: string;
@@ -59,6 +63,7 @@ export class BeneficiariesService {
   constructor(
     private readonly prisma: PrismaService,
     @Inject(HEPAID_CLIENT) private readonly hepaid: HepaidClient,
+    private readonly banks: BanksService,
     private readonly audit: AuditService,
   ) {}
 
@@ -67,7 +72,19 @@ export class BeneficiariesService {
       where: { userId, status: 'ACTIVE' },
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map(toView);
+    return Promise.all(
+      rows.map(async (row) => {
+        // HePaid's name enquiry does not return the bank name, so older rows
+        // stored the bank code; heal them from the bank list on read.
+        if (row.bankName && row.bankName !== row.bankCode) return toView(row);
+        const bankName = await this.banks.nameFor(row.bankCode);
+        if (!bankName) return toView(row);
+        await this.prisma.beneficiary
+          .update({ where: { id: row.id }, data: { bankName } })
+          .catch(() => undefined);
+        return toView({ ...row, bankName });
+      }),
+    );
   }
 
   async create(userId: string, input: CreateBeneficiaryInput): Promise<BeneficiaryView> {
@@ -88,9 +105,11 @@ export class BeneficiariesService {
     }
 
     const resolved = await this.resolve(input.bankCode, input.accountNumber);
+    const bankName =
+      resolved.bankName?.trim() || (await this.banks.nameFor(input.bankCode)) || input.bankCode;
     const data = {
       label: input.label ?? resolved.accountName,
-      bankName: resolved.bankName ?? input.bankCode,
+      bankName,
       resolvedAccountName: resolved.accountName,
       resolutionAt: new Date(),
       status: 'ACTIVE' as const,
@@ -200,7 +219,7 @@ export class BeneficiariesService {
       if (!resolved.accountName || resolved.accountName.trim().length === 0) {
         throw new BadRequestException({
           code: 'NAME_ENQUIRY_FAILED',
-          message: 'We could not confirm the name on that account.',
+          message: NAME_ENQUIRY_FAILED_MESSAGE,
         });
       }
       return { accountName: resolved.accountName, bankName: resolved.bankName };
@@ -209,7 +228,7 @@ export class BeneficiariesService {
       if (error instanceof HepaidError && error.httpStatus >= 400 && error.httpStatus < 500) {
         throw new BadRequestException({
           code: 'NAME_ENQUIRY_FAILED',
-          message: 'We could not confirm the name on that account.',
+          message: NAME_ENQUIRY_FAILED_MESSAGE,
         });
       }
       throw new ServiceUnavailableException({

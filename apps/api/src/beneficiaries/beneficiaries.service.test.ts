@@ -4,6 +4,8 @@ import type { AuditService } from '../audit/audit.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { HepaidError } from '../providers/hepaid/hepaid.client';
 import type { HepaidClient } from '../providers/hepaid/hepaid.client';
+import type { BanksService } from '../banks/banks.service';
+import { createBeneficiarySchema } from './beneficiaries.dto';
 import { BeneficiariesService } from './beneficiaries.service';
 
 const row = {
@@ -23,16 +25,19 @@ const row = {
 describe('BeneficiariesService', () => {
   const findUnique = vi.fn();
   const findFirst = vi.fn();
+  const findMany = vi.fn();
   const create = vi.fn();
   const update = vi.fn();
   const ruleCount = vi.fn();
   const resolveBankAccount = vi.fn();
+  const nameFor = vi.fn();
   const record = vi.fn();
   let service: BeneficiariesService;
 
   beforeEach(() => {
     findUnique.mockReset().mockResolvedValue(null);
     findFirst.mockReset();
+    findMany.mockReset().mockResolvedValue([]);
     create.mockReset().mockResolvedValue(row);
     update.mockReset().mockResolvedValue(row);
     ruleCount.mockReset().mockResolvedValue(0);
@@ -42,16 +47,63 @@ describe('BeneficiariesService', () => {
       bankCode: '057',
       accountNumber: '0123456789',
     });
+    nameFor.mockReset().mockResolvedValue('Access bank');
     record.mockReset().mockResolvedValue(undefined);
 
     service = new BeneficiariesService(
       {
-        beneficiary: { findUnique, findFirst, create, update },
+        beneficiary: { findUnique, findFirst, findMany, create, update },
         splitRule: { count: ruleCount },
       } as unknown as PrismaService,
       { resolveBankAccount } as unknown as HepaidClient,
+      { nameFor } as unknown as BanksService,
       { record } as unknown as AuditService,
     );
+  });
+
+  it('accepts the 3–6 digit bank codes HePaid returns in its bank list', () => {
+    expect(
+      createBeneficiarySchema.safeParse({ bankCode: '044', accountNumber: '0123456789' }).success,
+    ).toBe(true);
+    expect(
+      createBeneficiarySchema.safeParse({ bankCode: '090629', accountNumber: '0123456789' }).success,
+    ).toBe(true);
+    expect(
+      createBeneficiarySchema.safeParse({ bankCode: '1234567', accountNumber: '0123456789' }).success,
+    ).toBe(false);
+    expect(
+      createBeneficiarySchema.safeParse({ bankCode: 'AB', accountNumber: '0123456789' }).success,
+    ).toBe(false);
+  });
+
+  it('stores the bank name from the bank list when the provider omits it', async () => {
+    resolveBankAccount.mockResolvedValue({
+      accountName: 'okey Joy Chidimma',
+      bankName: null,
+      bankCode: '044',
+      accountNumber: '0123456789',
+    });
+
+    await service.create('user_1', { bankCode: '044', accountNumber: '0123456789' });
+
+    expect(nameFor).toHaveBeenCalledWith('044');
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ bankCode: '044', bankName: 'Access bank' }),
+    });
+  });
+
+  it('heals legacy rows that stored the bank code as the bank name', async () => {
+    findMany.mockResolvedValue([
+      { ...row, bankCode: '044', bankName: '044', resolvedAccountName: 'okey Joy Chidimma' },
+    ]);
+
+    const views = await service.list('user_1');
+
+    expect(views[0]?.bankName).toBe('Access bank');
+    expect(update).toHaveBeenCalledWith({
+      where: { id: 'ben_1' },
+      data: { bankName: 'Access bank' },
+    });
   });
 
   it('resolves the name and stores a masked view', async () => {

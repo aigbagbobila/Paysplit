@@ -10,6 +10,17 @@ export class BanksService {
 
   constructor(@Inject(HEPAID_CLIENT) private readonly hepaid: HepaidClient) {}
 
+  /** Bank name for a provider bank code, or null when the list is unavailable or lacks the code. */
+  async nameFor(code: string): Promise<string | null> {
+    try {
+      const banks = await this.list();
+      const match = banks.find((bank) => bank.code === code);
+      return match?.name.trim() || null;
+    } catch {
+      return null;
+    }
+  }
+
   async list(): Promise<HepaidBank[]> {
     if (this.cache && Date.now() - this.cache.fetchedAt < CACHE_TTL_MS) {
       return this.cache.banks;

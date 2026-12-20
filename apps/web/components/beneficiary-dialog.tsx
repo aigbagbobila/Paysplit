@@ -180,6 +180,7 @@ export function BeneficiaryDialog({
             ) : (
               <p className="text-[11px] leading-relaxed text-slate-600">
                 Account names are resolved with HePaid when you save. Only the last four digits are shown afterwards.
+                Test mode confirms the sandbox test account: Access Bank (044), account 0123456789.
               </p>
             )}
           </div>

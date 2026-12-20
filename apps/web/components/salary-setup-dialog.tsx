@@ -615,7 +615,8 @@ export function SalarySetupDialog({
               </h3>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
                 Recipients get paid through HePaid (test mode). We check the account name live
-                with the bank before saving.
+                with the bank before saving. In test mode HePaid confirms the sandbox test
+                account: Access Bank (044), account 0123456789.
               </p>
               {beneficiaries.length > 0 ? (
                 <ul className="mt-3 space-y-1.5">
