@@ -196,6 +196,8 @@ live services with a real Clerk test session. No secrets were printed.
 | Web unit tests | 19/19 pass |
 | Shared package tests | 31/31 pass |
 | Web Playwright + axe | 6/6 passed against mocked API on 2026-12-20 after the dashboard contrast fix (action buttons darkened to meet WCAG AA) |
+| Live data pages browser pass (2026-12-20) | `/dashboard`, `/transactions`, `/destinations`, `/split-rules`, `/analytics`, `/settings`, `/notifications` all render with real data/empty states and no "Failed to fetch"; the only failed request is the expected `404 NO_COLLECTION_ACCOUNT` for the fresh Clerk test user |
+| CI on new public repo | PASS — `aigbagbobila/Paysplit` (fresh repo, only contributor `aigbagbobila`), GitHub Actions run `50608108753` on `f9a386b` passed every step including OpenAPI freshness and Playwright/axe |
 
 Root cause of the earlier live "Failed to fetch": the Render `CLERK_JWKS_URL` pointed at a
 mistyped host (`good-blowfish3134` instead of `good-blowfish-3134`), so token verification
@@ -204,8 +206,11 @@ which candidate works, and maps token/JWKS failures to specific `AUTH_*` codes.
 
 Remaining live configuration gap: set a valid `HEPAID_SECRET_KEY` / `HEPAID_WEBHOOK_SECRET`,
 `DOJAH_APP_ID` / `DOJAH_SECRET_KEY` and `SMTP_*` in the Render dashboard to enable live
-HePaid, KYC and email flows. Do not commit these values; rotate any credential that was pasted
-in chat or shared in plain text before using it.
+HePaid, KYC and email flows. The HePaid test key supplied for this brief was checked directly
+against the HePaid development host on 2026-12-20 and `GET /banks?currency=NGN` returned a
+non-empty bank list, so updating `HEPAID_SECRET_KEY` in Render should clear the live `/banks`
+503. Do not commit these values; rotate any credential that was pasted in chat or shared in
+plain text before using it.
 
 ## 4. Live provider/SMTP proof (BLOCKED — credentials not present)
 
@@ -276,7 +281,7 @@ Expected live checklist once credentials are supplied (script + manual steps):
 | Provision free hosted Postgres (Neon) + run migrations there  | PASS (2026-12-16) | Verified in §1.1; migrations, seed twice, `verify:db` 9/9, pooled race test and locks all passed on Neon                                                                                |
 | Next.js web app built and unit/e2e tested                     | PASS            | All pages exist; web unit tests and Playwright/axe against the mocked API pass (`2997ac4`)                                                                                                |
 | Render Blueprint deployment (API + web)                       | PASS (2026-12-20) | `paysplit-api-live` and `paysplit-web-live` are live on Render from `main`; `/health`, `/health/auth`, Clerk sign-in and the authenticated live dashboard verified in §3b |
-| CI green on `main`                                            | PASS            | GitHub Actions run 50076299149 on commit `61d44a6` passed all steps (typecheck, lint, db validate, migrations, OpenAPI freshness, API + shared + web tests with Postgres 16, Playwright + axe) |
+| CI green on `main`                                            | PASS            | GitHub Actions run `50608108753` on `f9a386b` passed all steps in the new public repo (typecheck, lint, db validate, migrations, OpenAPI freshness, API + shared + web tests with Postgres 16, Playwright + axe); earlier run `50076299149` on `61d44a6` passed in the pre-rebuild repo |
 | Live HePaid sandbox calls (banks/VA/resolve/transfer/balance) | BLOCKED         | The Render env HePaid key is rejected by the sandbox (`GET /banks` → 503 `BANK_LIST_UNAVAILABLE`, 2026-12-20); a valid `hp_test_sk_…` key succeeds from the dev host. Set valid test keys in Render |
 | Real signed HePaid webhook delivery to deployed API           | BLOCKED         | Needs deployed API URL + real webhook secret + Monnify Bank Simulator credit                                                                                                             |
 | Live Dojah NIN/BVN/liveness                                   | BLOCKED         | `.env` has placeholder `DOJAH_APP_ID` / `DOJAH_SECRET_KEY`; credentials and a sandbox selfie needed                                                                                      |

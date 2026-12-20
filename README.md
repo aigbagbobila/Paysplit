@@ -87,8 +87,8 @@ scripts/          demo.sh, tick.sh
 
 ## Auth and KYC (Phase 1)
 
-Every route is protected by a global Clerk guard except `@Public()` ones (`/health`, future
-webhooks and the internal tick). The guard verifies the session JWT against the Clerk JWKS
+Every route is protected by a global Clerk guard except `@Public()` ones (`/health`, `/health/auth`,
+`/webhooks/hepaid` and `/internal/tick`). The guard verifies the session JWT against the Clerk JWKS
 (issuer and optional `azp` allow-list), provisions the local user on first sight, and attaches
 `request.user`. Every query is scoped by that user id.
 
@@ -393,11 +393,12 @@ treated as unset.
 
 ## Testing
 
-API suite (`pnpm --filter @paysplit/api test`): **30 test files passed, 166 tests passed**
+API suite (`pnpm --filter @paysplit/api test`): **31 test files passed, 173 tests passed**
 (plus one remote-only race file skipped locally). Shared package: **3 test files, 31 tests**.
 Web unit tests (`pnpm --filter @paysplit/web test`): **2 test files, 19 tests**. Playwright
-flows and axe accessibility checks (`pnpm --filter @paysplit/web test:e2e`) run against a
-stateful mocked API and pass. CI also starts a real Postgres service, applies migrations, runs
+flows and axe accessibility checks (`pnpm --filter @paysplit/web test:e2e`): **6/6 pass**
+(4 axe checks + 2 flows) against a stateful mocked API. CI also starts a real Postgres service,
+applies migrations, runs
 the `REMOTE_TEST_DATABASE_URL` two-connection race test, checks the generated API client is not
 stale, and runs the Playwright/axe suite.
 

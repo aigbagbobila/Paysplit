@@ -3,10 +3,15 @@
 Test mode only. No real money moves. This script follows the web UI from sign-up to a failed
 payout retry and ends by showing that the ledger adds up.
 
-**Live URL status (2026-12-19):** web is live at `https://paysplit-web-live.onrender.com`
-and API at `https://paysplit-api-live.onrender.com` (`/health` 200). Clerk, Dojah, HePaid and
-SMTP keys in Render are still placeholders, so `/sign-in` shows "Clerk is not configured"
-and the live click-through stays blocked until real keys are added (see `docs/PROOF.md` §8).
+**Live URL status (2026-12-20):** web is live at `https://paysplit-web-live.onrender.com`
+and API at `https://paysplit-api-live.onrender.com` (`/health` 200, `/health/auth` `ok: true`).
+Clerk sign-in works on the live web app and every data page loads (dashboard, transactions,
+destinations, split rules, analytics, settings, notifications). The HePaid key currently in
+Render is rejected by the sandbox (`GET /banks` returns 503 `BANK_LIST_UNAVAILABLE`) and
+Dojah/SMTP credentials are not yet proven there, so provider-backed steps below need a valid
+`HEPAID_SECRET_KEY`, `HEPAID_WEBHOOK_SECRET`, `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` and `SMTP_*`
+set in the Render dashboard (see `docs/PROOF.md` §3b). The demo simulator (`Simulate salary
+(demo)`) is enabled on the live API.
 
 ## Before you start
 

@@ -9,10 +9,16 @@ against the hosted Neon database; **UNPROVEN** = not executed yet.
 **Deployment status (2026-12-20):** API and web are live on Render:
 `https://paysplit-api-live.onrender.com` (`/health` 200, `/health/auth` ok) and
 `https://paysplit-web-live.onrender.com` (landing, Clerk sign-in and authenticated dashboard
-verified with a real Clerk test session; see `docs/PROOF.md` §3b). **Live provider proof
-(HePaid, Dojah, SMTP) remains UNPROVEN**: the Render env's HePaid key is rejected by the
-sandbox (`GET /banks` → 503 `BANK_LIST_UNAVAILABLE`), and Dojah/SMTP sandbox values are not
-evidenced here. Real provider/SMTP proof needs valid sandbox credentials in Render.
+verified with a real Clerk test session; see `docs/PROOF.md` §3b). A live browser pass on
+2026-12-20 rendered `/dashboard`, `/transactions`, `/destinations`, `/split-rules`,
+`/analytics`, `/settings` and `/notifications` with no "Failed to fetch" errors. The public
+repo is `https://github.com/aigbagbobila/Paysplit` (fresh history, only contributor
+`aigbagbobila`, CI green on `f9a386b`). **Live provider proof (HePaid, Dojah, SMTP) remains
+UNPROVEN**: the Render env's HePaid key is rejected by the sandbox (`GET /banks` → 503
+`BANK_LIST_UNAVAILABLE`), and Dojah/SMTP sandbox values are not evidenced there. A HePaid test
+key supplied for this brief was verified working against the HePaid dev host, so replacing the
+Render `HEPAID_SECRET_KEY` value should clear the `/banks` 503. Real provider/SMTP proof needs
+valid sandbox credentials in Render.
 
 ## Core product
 
@@ -44,25 +50,25 @@ evidenced here. Real provider/SMTP proof needs valid sandbox credentials in Rend
 
 | Requirement                                                                             | Where satisfied                                                                                       | Evidence / status                                                                                                     |
 | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Automated tests for money and failure paths                                             | `packages/shared/src/*.test.ts`, `apps/api/src/**/*.test.ts`, `apps/web/lib/*.test.ts`                | API: 30 files / 166 tests passed (1 remote-only skipped locally); shared: 3 files / 31 tests; web: 2 files / 19 tests |
-| Typecheck, lint, build                                                                  | Root scripts `pnpm typecheck`, `pnpm lint`, `pnpm build`; `.github/workflows/ci.yml`                  | CI runs them on every push to `main`                                                                                  |
-| CI on main                                                                              | `.github/workflows/ci.yml` (Postgres service, migrations, OpenAPI staleness, tests, Playwright + axe) | **Proven**: `verify` passed on `4a57d77` (2026-12-19); earlier run 50076299149 on `61d44a6` passed (2026-12-17)   |
+| Automated tests for money and failure paths                                             | `packages/shared/src/*.test.ts`, `apps/api/src/**/*.test.ts`, `apps/web/lib/*.test.ts`                | API: 31 files / 173 tests passed (1 remote-only skipped locally); shared: 3 files / 31 tests; web: 2 files / 19 tests; CI green on `f9a386b` |
+| Typecheck, lint, build                                                                  | Root scripts `pnpm typecheck`, `pnpm lint`, `pnpm build`; `.github/workflows/ci.yml`                  | CI runs them on every push to `main` (green on `f9a386b`, 2026-12-20)                                                   |
+| CI on main                                                                              | `.github/workflows/ci.yml` (Postgres service, migrations, OpenAPI staleness, tests, Playwright + axe) | **Proven**: run `50608108753` passed on `f9a386b` (2026-12-20, new public repo); earlier runs `4a57d77` and `61d44a6` passed too |
 | Playwright end-to-end flows                                                             | `apps/web/e2e/flows.spec.ts`                                                                          | Passed 6/6 locally against mocked API (2026-12-20); real-API pass **UNPROVEN**                                      |
 | Accessibility (WCAG)                                                                    | `apps/web/e2e/a11y.spec.ts` (axe), contrast fixes in `9c99615`                                        | Passed locally against mocked API; live UI review **UNPROVEN**                                                        |
 | Cross-user authorization                                                                | Integration tests in `apps/api/src/integration/authorization.integration.test.ts`                     | Proven locally                                                                                                        |
 | OpenAPI document and typed client                                                       | `apps/api` Swagger `/docs`, `packages/api-client`                                                     | `pnpm openapi:generate` output committed stable; CI staleness check configured                                        |
 | Rate limiting                                                                           | `apps/api/src/common/postgres-throttler.storage.ts`, `providers/hepaid/rate-limiter.ts`               | Tests pass locally                                                                                                    |
 | Reliability workers (webhook, split, reconciler, pay-in poller, balance alert, cleanup) | `apps/api/src/jobs/*`                                                                                 | Integration tests in `workers.integration.test.ts` pass locally                                                       |
-| Free-tier operation                                                                     | `render.yaml`, `.github/workflows/tick.yml`, README "Free-tier behaviour"                             | Render free services deployed and live (2026-12-19); tick workflow secrets **UNPROVEN**                              |
+| Free-tier operation                                                                     | `render.yaml`, `.github/workflows/tick.yml`, README "Free-tier behaviour"                             | Render free services deployed and live (2026-12-20); tick workflow secrets are not set in the rebuilt repo (workflow skips cleanly) |
 | No secrets in repo                                                                      | `.gitignore` ignores `.env`; secret scan of tree and history                                          | Proven clean (placeholder/test values only, masked scan report)                                                       |
-| Long-lived browser demo on Render                                                       | `docs/DEMO_SCRIPT.md`                                                                                 | Script written; live URLs and demo run **UNPROVEN**                                                                   |
+| Long-lived browser demo on Render                                                       | `docs/DEMO_SCRIPT.md`                                                                                 | Script written; live web/API pages verified 2026-12-20; full provider demo blocked until valid Render provider/SMTP keys are entered |
 
 ## Deliverables
 
 | Deliverable                                                                                           | Location                                       | Status                                                                                   |
 | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Working web app and API                                                                               | `apps/web`, `apps/api`, `packages/*`           | Live: API `/health` 200, `/docs` 200; web `/` and `/sign-in` 200 (2026-12-19)                               |
-| Render Blueprint (two web services, no cron)                                                          | `render.yaml`                                  | Applied; `paysplit-api-live` + `paysplit-web-live` deployed from `4a57d77` (2026-12-19)                  |
+| Working web app and API                                                                               | `apps/web`, `apps/api`, `packages/*`           | Live 2026-12-20: API `/health` 200, `/health/auth` ok; web `/`, `/sign-in` 200; authenticated data pages render without fetch errors |
+| Render Blueprint (two web services, no cron)                                                          | `render.yaml`                                  | Applied; `paysplit-api-live` + `paysplit-web-live` deployed (runtime commit `3234537`, 2026-12-20). The live services still point at the archived private repo `Paysplit-legacy-archive`; reconnect them to the new public repo in Render if future auto-deploys are needed |
 | GitHub Actions tick workflow                                                                          | `.github/workflows/tick.yml`                   | Present; needs repo secrets and live URLs **UNPROVEN**                                   |
 | Neon database                                                                                         | `apps/api/prisma/migrations`, `prisma/seed.ts` | Verified 2026-12-16 on Neon; Render API migrated against Neon on deploy (2026-12-19)    |
 | README (setup, endpoints, free tier, env names)                                                       | `README.md`                                    | Updated 2026-12-17                                                                       |
@@ -75,4 +81,4 @@ evidenced here. Real provider/SMTP proof needs valid sandbox credentials in Rend
 | Requirements checklist                                                                                | `docs/REQUIREMENTS_CHECKLIST.md`               | This file                                                                                |
 | Demo account seed                                                                                     | `apps/api/prisma/seed.ts`                      | Idempotent local/Neon seed verified; live Neon seed after deployment pending |
 | Live provider proof (HePaid credit + payout, failure/reversal, Dojah liveness failure, SMTP delivery) | `docs/PROOF.md`                                | **UNPROVEN** — blocked until provider credentials are in `.env` / Render         |
-| Real-API browser pass and CI green on main                                                            | —                                              | **UNPROVEN** — pending live deployment                                                   |
+| Real-API browser pass and CI green on main                                                            | —                                              | Clerk sign-in + all live data pages pass 2026-12-20; CI green on `f9a386b`; provider-backed live steps blocked on valid Render HePaid/Dojah/SMTP keys |
