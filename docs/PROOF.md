@@ -227,6 +227,21 @@ capture plus a client-side 1280px JPEG compression helper); and the 413 on selfi
 default 100 kB JSON limit — now `app.useBodyParser('json', { limit: '8mb' })` with
 `bodyParser: false, rawBody: true`, keeping webhook raw-body verification intact).
 
+Onboarding 400s fixed in `3862155` (live-verified 2026-12-20): the live HePaid `GET /banks`
+list returns 374 banks whose codes are 3, 5 or 6 digits (289 are 6-digit microfinance/other
+codes), but `POST /beneficiaries` only accepted `/^\d{3}$/`, so picking most banks from the
+picker returned `400 VALIDATION_FAILED` "Request body is invalid." The DTO now accepts
+`/^\d{3,6}$/`; a live `POST /beneficiaries` with the 6-digit `090629` now reaches name enquiry
+instead of failing validation (an unknown account returns `400 NAME_ENQUIRY_FAILED` with the
+sandbox guidance). HePaid name enquiry returns only `accountName` (no bank name), so
+beneficiaries used to store the bank code as `bankName`; the service now resolves the name
+from the cached bank list and heals legacy rows on read — the live test account's beneficiary
+and rule now return `bankName: "Access bank"` instead of `"044"`. The `NAME_ENQUIRY_FAILED`
+message and the recipient forms now point testers at the only sandbox-resolvable test account
+(Access Bank `044`, `0123456789`; `044/0000000000` and `058/0123456789` return the same
+`400 NAME_ENQUIRY_FAILED`). Live `/onboarding` recipient step shows the hint and the run had
+no API errors.
+
 Still not evidenced live: real SMTP email delivery (no real inbox was checked) and a signed
 inbound HePaid webhook (the live credit was the demo salary simulator, so no provider webhook
 was delivered). The Render environment now has HePaid and Dojah sandbox credentials that work

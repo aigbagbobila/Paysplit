@@ -411,7 +411,7 @@ treated as unset.
 
 ## Testing
 
-API suite (`pnpm --filter @paysplit/api test`): **32 test files passed, 178 tests passed**
+API suite (`pnpm --filter @paysplit/api test`): **32 test files passed, 181 tests passed**
 (plus one remote-only race file skipped locally). Shared package: **3 test files, 31 tests**.
 Web unit tests (`pnpm --filter @paysplit/web test`): **2 test files, 19 tests**. Playwright
 flows and axe accessibility checks (`pnpm --filter @paysplit/web test:e2e`): **7/7 pass**

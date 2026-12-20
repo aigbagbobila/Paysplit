@@ -83,8 +83,8 @@ Auth: `Authorization: Bearer hp_test_sk_…`. Every write requires an `Idempoten
 | 1 | `POST /v1/virtual-accounts` | Reserve the user's dedicated collection account. Body: `reference`, `customer {email, name, externalId}`, `accountName`, `currency: NGN`, `identity {type: Bvn\|Nin, number}`, optional `metadata`. Returns `accounts[]` (bankCode, bankName, accountNumber, accountName), `status` (`Pending`→`Active`/`Failed`), `identityType`, `gateway`. Requires BVN or NIN. |
 | 2 | `GET /v1/virtual-accounts/{reference}` | Poll provisioning status / re-read details. |
 | 3 | `GET /v1/virtual-accounts/{reference}/transactions?page&pageSize` | Recovery path: recover pay-ins whose webhook was missed or arrived while asleep. |
-| 4 | `GET /v1/banks?currency=NGN` | Populate the beneficiary bank picker with real codes. Cached 1 day. |
-| 5 | `GET /v1/banks/resolve?currency=NGN&bankCode&accountNumber` | Name enquiry before saving a beneficiary and before a transfer. Returns resolved `accountName` (must be sent back on the transfer). |
+| 4 | `GET /v1/banks?currency=NGN` | Populate the beneficiary bank picker with real codes. Cached 1 hr. Live list has 374 banks with 3-, 5- or 6-digit codes (do not assume 3 digits). |
+| 5 | `GET /v1/banks/resolve?currency=NGN&bankCode&accountNumber` | Name enquiry before saving a beneficiary and before a transfer. Returns resolved `accountName` only (no bank name; resolve it from the bank list). Test mode only confirms sandbox test accounts, e.g. `044` + `0123456789`. Must be sent back on the transfer. |
 | 6 | `POST /v1/transfers` | Outbound payout. Body: `reference` (our deterministic key), `amount`, `currency`, `recipient {bankCode, accountNumber, accountName}`, `narration`, `metadata`. Returns `status`, `fee`, provider `id`. Fee is charged **on top of** the amount from our balance. |
 | 7 | `GET /v1/transfers/{reference}` | Poll when a webhook is late and as the reconciliation source of truth. |
 | 8 | `GET /v1/balances` | Pre-flight: org `available` must cover all principal **plus** transfer fees, else every transfer will 422 `insufficient_balance`. |
