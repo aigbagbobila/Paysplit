@@ -3,15 +3,16 @@
 Test mode only. No real money moves. This script follows the web UI from sign-up to a failed
 payout retry and ends by showing that the ledger adds up.
 
-**Live URL status (2026-12-20):** web is live at `https://paysplit-web-live.onrender.com`
-and API at `https://paysplit-api-live.onrender.com` (`/health` 200, `/health/auth` `ok: true`).
-Clerk sign-in works on the live web app and every data page loads (dashboard, transactions,
-destinations, split rules, analytics, settings, notifications). The HePaid key currently in
-Render is rejected by the sandbox (`GET /banks` returns 503 `BANK_LIST_UNAVAILABLE`) and
-Dojah/SMTP credentials are not yet proven there, so provider-backed steps below need a valid
-`HEPAID_SECRET_KEY`, `HEPAID_WEBHOOK_SECRET`, `DOJAH_APP_ID`, `DOJAH_SECRET_KEY` and `SMTP_*`
-set in the Render dashboard (see `docs/PROOF.md` §3b). The demo simulator (`Simulate salary
-(demo)`) is enabled on the live API.
+**Live URL status (2026-12-20, commit `68c26f7`):** web is live at
+`https://paysplit-web-live.onrender.com` and API at `https://paysplit-api-live.onrender.com`
+(`/health` 200, `/health/auth` `ok: true`). The full test-mode flow is verified live: Clerk
+sign-in with the display name shown (Clerk name/username, email-handle fallback), KYC with
+in-page camera capture or photo upload verified through the Dojah sandbox, the HePaid bank
+list, name enquiry, Wema collection account and a sandbox payout, the simulated salary split
+(₦600,000 → ₦60,000 wallet + ₦100,000 payout, ₦440,000 remainder), receipt PDFs, CSV/PDF
+statements and in-app notifications. Still unproven live: real SMTP email delivery and a
+signed inbound HePaid webhook (this walkthrough uses `Simulate salary (demo)`). The
+verification test account is fully onboarded (7/7 checklist) with that completed run.
 
 ## Before you start
 
@@ -61,7 +62,8 @@ kobo twice in a ledger."
 3. Step 1: select **Nigeria Identity**, choose a state (for example Lagos), enter a city, click
    **Save and continue**.
 4. Step 2: pick **BVN**, enter sandbox BVN `22222222222`, click **Continue to selfie**.
-5. Step 3: upload a selfie image, click **Verify Identity**. Dojah runs liveness and selfie match;
+5. Step 3: take a selfie with the in-page camera (**Take selfie** → **Capture photo**) or upload
+   an image, then click **Verify Identity**. Dojah runs liveness and selfie match;
    the result screen shows **Identity Verified**.
 
 Say: "KYC is checked on the server. Dojah runs liveness first, then the ID and selfie match. We

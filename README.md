@@ -3,13 +3,18 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: API and Next.js web app are live on Render; Neon is migrated and seeded; Clerk
-sign-in and the authenticated dashboard work on the live deployment (verified 2026-12-20).**
-Web unit tests, Playwright flows and axe accessibility checks pass against the mocked API, and
-the API unit/integration suites pass locally. **Live provider proof (HePaid, Dojah, SMTP) still
-needs valid sandbox credentials in the Render environment** — see
-[Live URLs and demo access](#live-urls-and-demo-access). Test mode only — no real money moves.
-What has actually been executed versus blocked is recorded in [`docs/PROOF.md`](docs/PROOF.md).
+**Status: API and Next.js web app are live on Render; Neon is migrated and seeded; the full
+test-mode flow works on the live deployment (verified 2026-12-20).** With a real Clerk test
+session the live app completed KYC through the Dojah sandbox, provisioned a HePaid Wema
+collection account, saved a wallet/beneficiary/rules, simulated a ₦600,000 salary credit and
+ran the split: ₦60,000 moved to a savings wallet, a ₦100,000 HePaid payout succeeded, ₦440,000
+stayed in the collection account, and PDF receipts, CSV/PDF statements and in-app notifications
+were returned. Web unit tests, Playwright flows and axe accessibility checks pass against the
+mocked API, and the API unit/integration suites pass locally. **Not yet evidenced live: real
+SMTP email delivery and a signed HePaid webhook delivery** (the live run used the demo salary
+simulator) — see [Live URLs and demo access](#live-urls-and-demo-access). Test mode only — no
+real money moves. What has actually been executed versus blocked is recorded in
+[`docs/PROOF.md`](docs/PROOF.md).
 The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Live URLs and demo access
@@ -18,22 +23,30 @@ The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
   Swagger UI)
 - **Web:** https://paysplit-web-live.onrender.com (`/` and `/sign-in` return 200)
 
-Verified 2026-12-20: `/health` returns 200 and `/health/auth` reports `ok: true` with a
-reachable JWKS. The API now derives the Clerk issuer/JWKS from `CLERK_PUBLISHABLE_KEY` and
-falls back across candidate JWKS URLs, so a stale `CLERK_JWKS_URL` no longer breaks sign-in.
-With a real Clerk test session, the live API returns 200 for `/profile`, `/onboarding/checklist`,
-`/kyc/options`, `/kyc/verifications/me`, `/accounts/savings`, `/beneficiaries`, `/split-rules`,
-`/settings`, `/notifications`, `/sandbox/status` and `/dashboard`; the live dashboard renders
-the new pill navigation (Dashboard, Transactions, Destinations, Split Rules, Analytics), hero
-actions and data/empty states. New web routes: `/analytics`, `/destinations/wallets/:id` and
-`/destinations/beneficiaries/:id`.
+Verified 2026-12-20 on the deploy of commit `68c26f7`: `/health` returns 200 and `/health/auth`
+reports `ok: true` with a reachable JWKS. The API derives the Clerk issuer/JWKS from
+`CLERK_PUBLISHABLE_KEY` and falls back across candidate JWKS URLs, so a stale `CLERK_JWKS_URL`
+no longer breaks sign-in. With a real Clerk test session:
 
-Known live gap: `GET /banks` on the live API returns 503 `BANK_LIST_UNAVAILABLE`, because the
-HePaid key currently configured in Render is not accepted by the HePaid sandbox (the same
-endpoint succeeds with a valid `hp_test_sk_…` key). Set a valid `HEPAID_SECRET_KEY` and
-`HEPAID_WEBHOOK_SECRET` (plus `DOJAH_APP_ID`/`DOJAH_SECRET_KEY` and `SMTP_*`) in the Render
-dashboard to enable live provider flows; never commit them. `GET /health/auth` is a public,
-secret-free diagnostic for Clerk configuration.
+- **Display name:** `/profile` and the dashboard show the Clerk name (falling back to Clerk
+  `username`, then the email local part) instead of the old "PaySplit user" placeholder;
+  existing users with a blank name are backfilled once on their next authenticated request.
+- **KYC:** the live KYC step offers **Take selfie** (in-page camera capture with
+  `getUserMedia`) and **Upload photo**. A 5.7 MB PNG upload is compressed client-side and
+  accepted (no 413), and sandbox BVN `22222222222` was verified `VERIFIED` through Dojah.
+- **Provider flow:** `/banks` returns the HePaid bank list (200), beneficiary name enquiry
+  resolved account `0123456789` at bank `044`, a Wema collection account was provisioned, and
+  the demo salary split produced a `COMPLETED` run with a `SUCCEEDED` HePaid payout.
+- **Artifacts:** pay-in and transfer receipt PDFs, transaction statement CSV/PDF and in-app
+  notifications (salary received, split complete, rules updated, identity verified) were
+  returned by the live API.
+- **Pages:** `/analytics`, `/destinations/wallets/:id` and `/destinations/beneficiaries/:id`
+  exist, and `/dashboard`, `/transactions`, `/destinations`, `/split-rules`, `/analytics`,
+  `/settings` and `/notifications` load with real data and no "Failed to fetch" errors.
+
+Still needs live proof: real email delivery (`SMTP_*` in Render) and a signed inbound HePaid
+webhook (`HEPAID_WEBHOOK_SECRET` + a sandbox credit from Monnify's simulator). Never commit
+secrets. `GET /health/auth` is a public, secret-free diagnostic for Clerk configuration.
 
 Demo steps (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)):
 
@@ -106,7 +119,12 @@ threshold. Only the status, provider reference, ID type and last four digits are
 BVN/NIN, selfie and provider response are never persisted or logged. Sandbox values: BVN
 `22222222222`, NIN `70123456789`. Passport and driver's licence submissions return
 `422 KYC_ID_TYPE_NOT_SUPPORTED` rather than calling a fabricated endpoint; the UI should use
-`GET /kyc/options` to show their unsupported state. Updating `expectedPayday` in the profile
+`GET /kyc/options` to show their unsupported state. The KYC page can capture the liveness selfie
+from the device camera (`getUserMedia`, compressed client-side to a 1280px JPEG) or accept an
+uploaded image; the API accepts JSON bodies up to 8 MB so normal base64 selfies never hit the
+Express default 100 kB limit. Display names come from Clerk's `first_name`/`last_name`, falling
+back to Clerk `username` and then the email local part; existing users with a blank name are
+backfilled once on their next authenticated request. Updating `expectedPayday` in the profile
 creates/updates the pay schedule for that day.
 
 Money-moving endpoints must use `DisbursementGuard` (or `DISBURSEMENT_GATE`), which throws
@@ -393,11 +411,12 @@ treated as unset.
 
 ## Testing
 
-API suite (`pnpm --filter @paysplit/api test`): **31 test files passed, 173 tests passed**
+API suite (`pnpm --filter @paysplit/api test`): **32 test files passed, 178 tests passed**
 (plus one remote-only race file skipped locally). Shared package: **3 test files, 31 tests**.
 Web unit tests (`pnpm --filter @paysplit/web test`): **2 test files, 19 tests**. Playwright
-flows and axe accessibility checks (`pnpm --filter @paysplit/web test:e2e`): **6/6 pass**
-(4 axe checks + 2 flows) against a stateful mocked API. CI also starts a real Postgres service,
+flows and axe accessibility checks (`pnpm --filter @paysplit/web test:e2e`): **7/7 pass**
+(4 axe checks + 3 flows, including camera selfie capture with a fake media stream) against a
+stateful mocked API. CI also starts a real Postgres service,
 applies migrations, runs
 the `REMOTE_TEST_DATABASE_URL` two-connection race test, checks the generated API client is not
 stale, and runs the Playwright/axe suite.
@@ -411,7 +430,8 @@ stale, and runs the Playwright/axe suite.
   next-run math, split-run planning and idempotency, transfer mapping, failure/reversal journals
   and run aggregation, automatic pay-in runs, scheduler catch-up and advancement, notification
   preference gating and email escaping, CSV/PDF output, env validation, Clerk guard and profile
-  mapping, Dojah client with liveness, KYC decisions/PII minimisation, disbursement gate.
+  mapping, Dojah client with liveness, KYC decisions/PII minimisation, disbursement gate, Clerk
+  display-name lookup and existing-user name backfill.
 - **DB integration (embedded real Postgres via PGlite)** — full split runs, idempotent replay,
   webhook replay, concurrent same-cycle runs, scheduler catch-up, transfer failure/reversal,
   insufficient funds, cross-user authorization across every resource, queued webhook → worker
@@ -447,19 +467,21 @@ stale, and runs the Playwright/axe suite.
 
 ## Known limitations
 
-- **Live provider/SMTP proof is still outstanding.** The live deployment serves Clerk auth and
-  the app against Neon, but the Render environment's HePaid key is rejected by the sandbox
-  (`GET /banks` → 503 `BANK_LIST_UNAVAILABLE`), and Dojah/SMTP live proof has not been captured
-  here. Set valid sandbox credentials in Render and re-run `pnpm proof:providers` to capture
-  sanitized evidence. See [`docs/PROOF.md`](docs/PROOF.md) for the exact checklist. Any key or
-  password pasted in chat earlier must be rotated before relying on it.
+- **Live proof is partial.** Verified live on 2026-12-20 (commit `68c26f7`): Clerk auth, the
+  dashboard, Dojah sandbox BVN KYC with liveness, HePaid banks/name enquiry/virtual account and
+  a sandbox payout, the demo salary split, receipts/statements and in-app notifications. Not yet
+  evidenced live: real SMTP email delivery (no real inbox was checked) and a signed HePaid
+  webhook delivery (the live run used the demo salary simulator, so no inbound provider webhook
+  occurred). See [`docs/PROOF.md`](docs/PROOF.md) for the exact checklist. Any key or password
+  pasted in chat earlier must be rotated before relying on it.
 - **Neon is verified (2026-12-16).** Migrations, double seed, `pnpm verify:db` (9/9), the
   pooled-connection worker/job-queue checks and the two-connection race test passed against
   project `shy-salad-46006533`; see [`docs/PROOF.md`](docs/PROOF.md) §1.1. Local unit and
   integration tests still use embedded PGlite.
-- **Deployed on Render.** `paysplit-api-live` and `paysplit-web-live` run from `main` with
-  `autoDeploy: true`; the 2026-12-20 browser pass confirmed Clerk sign-in and the live dashboard.
-  Real-API browser tests use a Clerk test account and currently see empty application data.
+- **Deployed on Render.** `paysplit-api-live` and `paysplit-web-live` run from `main` on the
+  new public repo; commit `68c26f7` was deployed and verified on 2026-12-20. The Clerk test
+  account used for verification is fully onboarded (7/7 checklist) with ₦440,000 in its
+  collection account, ₦60,000 in a "Rent" savings wallet and one completed split run.
 - **Playwright flows use the mocked API.** The e2e suite covers the web UI and axe checks
   against `apps/web/e2e/mock-api.ts`, not the live API.
 - **Email has never been sent for real.** Nodemailer is wired to `SMTP_*` and unit-tested with a

@@ -1,6 +1,6 @@
 # Verification & Proof Log
 
-Last updated: 2026-12-19. Test mode only — no real money moves.
+Last updated: 2026-12-20. Test mode only — no real money moves.
 
 This file records what has **actually been executed** in this repo versus what is **blocked**
 by missing credentials/external accounts. Nothing below is claimed without a command that
@@ -102,6 +102,19 @@ Observed (2026-12-20, after the Clerk/auth, UI and accessibility updates):
   stops parallel tests from triggering Next.js dev recompiles mid-navigation. This is the
   mocked-API suite; the live-provider browser pass remains blocked on valid Render credentials.
 
+Observed later on 2026-12-20 (display-name, camera-selfie and 413 fixes, commit `68c26f7`):
+
+- API: **32 test files passed, 178 tests passed** (1 remote-only race file skipped). New
+  `users.service.test.ts` (3 tests) covers Clerk backfill of a blank existing display name and
+  the no-Clerk-call path when the name already exists; `clerk-user-directory.test.ts` (6 tests)
+  adds the Clerk `username` fallback and first/last precedence.
+- Web unit: **2 test files, 19 tests passed**; workspace `typecheck` and `lint` pass.
+- Playwright e2e + axe: **7/7 passed** (4 axe checks + 3 flows). The new flow drives the KYC
+  liveness selfie through the in-page camera (`Take selfie` → `Capture photo`) using Chromium's
+  fake media-stream device; the upload flow still passes with the compressed JPEG helper.
+- CI on the new commit: GitHub Actions check `verify` completed `success` on `68c26f7`
+  ([run 50618454768](https://github.com/aigbagbobila/Paysplit/actions/runs/50618454768)).
+
 Executed coverage highlights:
 
 - Ledger postings, pay-in journal, append-only/negative-balance triggers (via DB integration).
@@ -189,28 +202,37 @@ live services with a real Clerk test session. No secrets were printed.
 | --- | --- |
 | `GET https://paysplit-api-live.onrender.com/health` | 200 `{status:"ok"}` |
 | `GET /health/auth` (new public diagnostic) | `ok: true`, issuer and JWKS reachable; the API derives the Clerk issuer/JWKS from `CLERK_PUBLISHABLE_KEY` and falls back across candidate JWKS URLs |
-| Authenticated live API requests with a Clerk test session | 200 for `/profile`, `/onboarding/checklist`, `/kyc/options`, `/kyc/verifications/me`, `/accounts/savings`, `/beneficiaries`, `/split-rules`, `/settings`, `/notifications?limit=5`, `/sandbox/status`, `/dashboard`; `/accounts/collection` returned 404 `NO_COLLECTION_ACCOUNT` (not provisioned for this fresh user) |
-| Live web dashboard (`https://paysplit-web-live.onrender.com/dashboard`) | rendered the pill navigation (Dashboard, Transactions, Destinations, Split Rules, Analytics), hero actions (Simulate salary, Export, Create Wallet, Run Split Now), stat cards, charts and empty states |
-| `GET /banks` on the live API | **503 `BANK_LIST_UNAVAILABLE`** — the HePaid key configured in the Render environment is not accepted by the HePaid sandbox; the same `GET /banks?currency=NGN` call succeeds against the HePaid dev host with a valid `hp_test_sk_…` key |
-| New web routes | `/analytics`, `/destinations/wallets/:id`, `/destinations/beneficiaries/:id` added; web typecheck passes |
+| Authenticated live API requests with a Clerk test session | 200 for `/profile`, `/onboarding/checklist`, `/kyc/options`, `/kyc/verifications/me`, `/accounts/savings`, `/accounts/collection`, `/beneficiaries`, `/split-rules`, `/split-schedule`, `/settings`, `/notifications?limit=5`, `/sandbox/status`, `/dashboard` |
+| Live dashboard (`https://paysplit-web-live.onrender.com/dashboard`) | rendered the pill navigation, hero actions, stat cards (₦440,000 collection, ₦160,000 split allocation, ₦60,000 wallets), charts and activity with real data |
+| **Display name (commit `68c26f7`)** | The existing test user (blank `fullName`) was backfilled on its next authenticated request: `/profile`, `/settings` and the dashboard returned the Clerk display name — the synthetic Clerk test user has no first/last name or username, so the email local part was used; no "PaySplit user" placeholder remains. After `PATCH /profile { fullName: "PaySplit Tester", employerName: "Acme Ltd", expectedSalaryKobo: "60000000", expectedPayday: 25 }`, the dashboard greeting and profile showed "PaySplit Tester" and the schedule returned `nextRunAt: 2026-12-25T08:00:00.000Z` (Africa/Lagos) |
+| **KYC camera capture + large upload (commit `68c26f7`)** | The live KYC step showed **Take selfie** and **Upload photo**. With Chromium's fake media stream, `Take selfie` → `Capture photo` became enabled and produced a selfie preview. A 5.7 MB PNG (7.68M base64 chars raw) was accepted by the body parser: the raw API call returned `400 VALIDATION_FAILED` (`selfie is too large`, the DTO's 6M-char cap) instead of the old `413 request entity too large`. The page's client-compressed upload then submitted successfully: sandbox BVN `22222222222` became `VERIFIED` via Dojah in ~4 s and the KYC page showed "Identity Verified" |
+| **Live HePaid + Dojah + split flow (commit `68c26f7`)** | `GET /banks` → 200 with the HePaid bank list (the previous 503 is resolved). `POST /beneficiaries` (044 / 0123456789, label Mother) → 201, resolved name `okey Joy Chidimma`. `GET /accounts/collection` → `ACTIVE`, Wema bank `035`, account `4005889017`, provisioned after KYC. Rule preview for ₦600,000: ₦60,000 Rent (10%) + ₦100,000 Mother, ₦440,000 remainder. `POST /sandbox/pay-ins/simulate` → 202 demo credit (no provider funds moved). Split run `COMPLETED` with items `Rent share: SUCCEEDED` (₦60,000 to wallet) and `Mother: SUCCEEDED` (₦100,000 HePaid transfer, provider ref `ps_tr_…`, status `SUCCEEDED`). Balances afterwards: collection `44000000` kobo, Rent wallet `6000000` kobo; the transactions feed listed PAY_IN, SAVINGS_ALLOCATION and TRANSFER |
+| **Live receipts, statements and notifications** | Pay-in receipt PDF 200 (`%PDF-1.4`, 1,993 bytes), transfer receipt PDF 200 (`%PDF-1.4`, 1,699 bytes), statement CSV 200 (354 bytes), statement PDF 200 (`%PDF-1.4`, 1,591 bytes); in-app notifications `unread: 4` (Salary split complete, Salary received (simulated), Split rules updated, Identity verified) |
+| Web routes | `/analytics`, `/destinations/wallets/:id`, `/destinations/beneficiaries/:id` added; web typecheck passes |
 | Web unit tests | 19/19 pass |
 | Shared package tests | 31/31 pass |
-| Web Playwright + axe | 6/6 passed against mocked API on 2026-12-20 after the dashboard contrast fix (action buttons darkened to meet WCAG AA) |
-| Live data pages browser pass (2026-12-20) | `/dashboard`, `/transactions`, `/destinations`, `/split-rules`, `/analytics`, `/settings`, `/notifications` all render with real data/empty states and no "Failed to fetch"; the only failed request is the expected `404 NO_COLLECTION_ACCOUNT` for the fresh Clerk test user |
-| CI on new public repo | PASS — `aigbagbobila/Paysplit` (fresh repo, only contributor `aigbagbobila`), GitHub Actions run `50608108753` on `f9a386b` passed every step including OpenAPI freshness and Playwright/axe |
+| Web Playwright + axe | 7/7 passed against mocked API on 2026-12-20 (4 axe checks + 3 flows, including camera selfie capture via fake media stream) |
+| Live data pages browser pass (2026-12-20) | `/dashboard`, `/transactions`, `/destinations`, `/split-rules`, `/analytics`, `/settings`, `/notifications` all render with real data and no "Failed to fetch" |
+| CI on new public repo | PASS — `aigbagbobila/Paysplit` (fresh repo, only contributor `aigbagbobila`), GitHub Actions check `verify` passed on `68c26f7` (run `50618454768`), earlier runs `50608108753` on `f9a386b` and `50611556847` on `cc15950` |
 
 Root cause of the earlier live "Failed to fetch": the Render `CLERK_JWKS_URL` pointed at a
 mistyped host (`good-blowfish3134` instead of `good-blowfish-3134`), so token verification
 failed with 401. The verifier now accepts the publishable-key-derived JWKS candidate, records
 which candidate works, and maps token/JWKS failures to specific `AUTH_*` codes.
 
-Remaining live configuration gap: set a valid `HEPAID_SECRET_KEY` / `HEPAID_WEBHOOK_SECRET`,
-`DOJAH_APP_ID` / `DOJAH_SECRET_KEY` and `SMTP_*` in the Render dashboard to enable live
-HePaid, KYC and email flows. The HePaid test key supplied for this brief was checked directly
-against the HePaid development host on 2026-12-20 and `GET /banks?currency=NGN` returned a
-non-empty bank list, so updating `HEPAID_SECRET_KEY` in Render should clear the live `/banks`
-503. Do not commit these values; rotate any credential that was pasted in chat or shared in
-plain text before using it.
+Root causes fixed in `68c26f7`: the dashboard's literal "PaySplit user" fallback and a
+first/last-name-only Clerk lookup (now Clerk `username` and email-local fallbacks plus a
+one-time backfill for existing users); upload-only KYC (now in-page `getUserMedia` camera
+capture plus a client-side 1280px JPEG compression helper); and the 413 on selfies (Express's
+default 100 kB JSON limit — now `app.useBodyParser('json', { limit: '8mb' })` with
+`bodyParser: false, rawBody: true`, keeping webhook raw-body verification intact).
+
+Still not evidenced live: real SMTP email delivery (no real inbox was checked) and a signed
+inbound HePaid webhook (the live credit was the demo salary simulator, so no provider webhook
+was delivered). The Render environment now has HePaid and Dojah sandbox credentials that work
+(live `/banks`, name enquiry, virtual account, payout and BVN verification all succeeded).
+Do not commit secrets; rotate any credential that was pasted in chat or shared in plain text
+before using it.
 
 ## 4. Live provider/SMTP proof (BLOCKED — credentials not present)
 
@@ -281,12 +303,12 @@ Expected live checklist once credentials are supplied (script + manual steps):
 | Provision free hosted Postgres (Neon) + run migrations there  | PASS (2026-12-16) | Verified in §1.1; migrations, seed twice, `verify:db` 9/9, pooled race test and locks all passed on Neon                                                                                |
 | Next.js web app built and unit/e2e tested                     | PASS            | All pages exist; web unit tests and Playwright/axe against the mocked API pass (`2997ac4`)                                                                                                |
 | Render Blueprint deployment (API + web)                       | PASS (2026-12-20) | `paysplit-api-live` and `paysplit-web-live` are live on Render from `main`; `/health`, `/health/auth`, Clerk sign-in and the authenticated live dashboard verified in §3b |
-| CI green on `main`                                            | PASS            | GitHub Actions run `50608108753` on `f9a386b` passed all steps in the new public repo (typecheck, lint, db validate, migrations, OpenAPI freshness, API + shared + web tests with Postgres 16, Playwright + axe); earlier run `50076299149` on `61d44a6` passed in the pre-rebuild repo |
-| Live HePaid sandbox calls (banks/VA/resolve/transfer/balance) | BLOCKED         | The Render env HePaid key is rejected by the sandbox (`GET /banks` → 503 `BANK_LIST_UNAVAILABLE`, 2026-12-20); a valid `hp_test_sk_…` key succeeds from the dev host. Set valid test keys in Render |
-| Real signed HePaid webhook delivery to deployed API           | BLOCKED         | Needs deployed API URL + real webhook secret + Monnify Bank Simulator credit                                                                                                             |
-| Live Dojah NIN/BVN/liveness                                   | BLOCKED         | `.env` has placeholder `DOJAH_APP_ID` / `DOJAH_SECRET_KEY`; credentials and a sandbox selfie needed                                                                                      |
-| Real SMTP email                                               | BLOCKED         | `.env` has placeholder `SMTP_*`; real SMTP/ZeptoMail credentials needed                                                                                                                  |
-| Real-API browser pass with a fresh Clerk user                 | PARTIAL         | Clerk sign-in, authenticated API reads and live dashboard rendering verified 2026-12-20 (§3b); provider-backed actions remain blocked by the Render env keys above |
+| CI green on `main`                                            | PASS            | GitHub Actions check `verify` passed on `68c26f7` (run `50618454768`) and earlier runs `50608108753` (`f9a386b`) / `50611556847` (`cc15950`) in the new public repo (typecheck, lint, db validate, migrations, OpenAPI freshness, API + shared + web tests with Postgres 16, Playwright + axe) |
+| Live HePaid sandbox calls (banks/name enquiry/VA/transfer)    | PASS (2026-12-20) | Live on commit `68c26f7`: `/banks` 200, beneficiary name enquiry resolved `okey Joy Chidimma`, Wema collection account `4005889017` provisioned, ₦100,000 sandbox transfer `SUCCEEDED` (see §3b). Balance endpoint not separately called |
+| Real signed HePaid webhook delivery to deployed API           | BLOCKED         | Needs `HEPAID_WEBHOOK_SECRET` + a real webhook delivery from a Monnify Bank Simulator credit; the live run used the demo salary simulator instead |
+| Live Dojah BVN KYC + liveness                                 | PASS (BVN, 2026-12-20) | Live sandbox BVN `22222222222` + compressed selfie returned `VERIFIED` in ~4 s on commit `68c26f7`; NIN was not exercised live |
+| Real SMTP email                                               | BLOCKED         | No real inbox was checked; in-app notifications were created live. Set `SMTP_*` and a real recipient to prove delivery                                                                  |
+| Real-API browser pass with a fresh Clerk user                 | PASS (2026-12-20) | Clerk sign-in, display-name backfill, KYC camera + upload, wallet/beneficiary/rules, simulated salary, completed split run, receipts/statements and all data pages verified on commit `68c26f7` (§3b) |
 
 No live proof result is fabricated. Re-run `pnpm verify:db`, the test suites and
 `pnpm proof:providers` after credentials are added and update this file with the observed
