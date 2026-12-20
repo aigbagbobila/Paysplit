@@ -11,6 +11,14 @@ export interface EmailMessage {
   html: string;
 }
 
+// Hosts that block outbound SMTP ports (e.g. free PaaS tiers) drop packets instead of refusing
+// them, so without explicit timeouts a send can hang for nodemailer's 2 minute default.
+const SMTP_TIMEOUTS = {
+  connectionTimeout: 10_000,
+  greetingTimeout: 10_000,
+  socketTimeout: 20_000,
+} as const;
+
 @Injectable()
 export class EmailService {
   private transporter: Transporter | null = null;
@@ -24,6 +32,7 @@ export class EmailService {
         port: this.env.SMTP_PORT,
         secure: this.env.SMTP_PORT === 465,
         auth: { user: this.env.SMTP_USER, pass: this.env.SMTP_PASS },
+        ...SMTP_TIMEOUTS,
       });
     }
     return this.transporter;

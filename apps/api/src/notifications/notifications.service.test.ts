@@ -100,4 +100,24 @@ describe('NotificationsService.notify', () => {
     ).resolves.toBeUndefined();
     expect(createNotification).toHaveBeenCalled();
   });
+
+  it('returns without waiting for a slow email send', async () => {
+    send.mockReturnValue(new Promise(() => undefined));
+
+    const outcome = await Promise.race([
+      service
+        .notify({
+          userId: 'user_1',
+          type: 'RULE_CHANGED',
+          title: 'Split rules updated',
+          body: 'Two destinations.',
+        })
+        .then(() => 'notified'),
+      new Promise((resolve) => setTimeout(() => resolve('timed out'), 200)),
+    ]);
+
+    expect(outcome).toBe('notified');
+    expect(createNotification).toHaveBeenCalled();
+    expect(send).toHaveBeenCalled();
+  });
 });

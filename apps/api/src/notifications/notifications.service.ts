@@ -112,11 +112,13 @@ export class NotificationsService {
 
       if (preferences.emailEnabled && user.email) {
         const rendered = renderNotificationEmail(input.title, input.body);
-        try {
-          await this.email.send({ to: user.email, ...rendered });
-        } catch {
-          this.logger.warn('Notification email failed to send');
-        }
+        // Email delivery is fire-and-forget: an unreachable SMTP server must never hold up the
+        // HTTP response of the action that triggered this notification.
+        void Promise.resolve()
+          .then(() => this.email.send({ to: user.email, ...rendered }))
+          .catch(() => {
+            this.logger.warn('Notification email failed to send');
+          });
       }
     } catch {
       this.logger.warn('Failed to record a notification');
