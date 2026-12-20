@@ -2,6 +2,7 @@
 export const API_OPERATIONS = {
   "/": { get: true },
   "/health": { get: true },
+  "/health/auth": { get: true },
   "/accounts/collection": { get: true, post: true },
   "/accounts/savings": { get: true, post: true },
   "/accounts/savings/{id}": { patch: true, delete: true },

@@ -31,6 +31,21 @@
         ]
       }
     },
+    "/health/auth": {
+      "get": {
+        "operationId": "HealthController_auth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Clerk token verification diagnostics (no secrets)",
+        "tags": [
+          "health"
+        ]
+      }
+    },
     "/accounts/collection": {
       "get": {
         "operationId": "AccountsController_getCollection",

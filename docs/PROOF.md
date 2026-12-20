@@ -174,7 +174,8 @@ pnpm openapi:generate
 pnpm --filter @paysplit/api-client typecheck
 ```
 
-Observed: 35 paths exported to `packages/api-client/openapi.json`, generated operation map
+Observed: 38 paths exported to `packages/api-client/openapi.json` (includes `/health/auth`),
+generated operation map
 written to `packages/api-client/src/generated.ts`, and the typed client passes strict typecheck.
 CI regenerates these files and runs `git diff --exit-code -- packages/api-client` so stale
 output fails the build. The package is consumed by the Next.js web app in `apps/web`.
