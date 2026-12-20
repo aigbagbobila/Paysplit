@@ -3,11 +3,12 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
-**Status: API and Next.js web app are live on Render; Neon is migrated and seeded; Playwright
-flows and axe accessibility checks pass against a mocked API.** **Real Clerk sign-in and
-provider proof (Dojah, HePaid, SMTP) are still blocked** until real keys are added to the
-Render environment — see [Live URLs and demo access](#live-urls-and-demo-access). Test mode
-only — no real money moves.
+**Status: API and Next.js web app are live on Render; Neon is migrated and seeded; Clerk
+sign-in and the authenticated dashboard work on the live deployment (verified 2026-12-20).**
+Web unit tests, Playwright flows and axe accessibility checks pass against the mocked API, and
+the API unit/integration suites pass locally. **Live provider proof (HePaid, Dojah, SMTP) still
+needs valid sandbox credentials in the Render environment** — see
+[Live URLs and demo access](#live-urls-and-demo-access). Test mode only — no real money moves.
 What has actually been executed versus blocked is recorded in [`docs/PROOF.md`](docs/PROOF.md).
 The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
 
@@ -17,12 +18,22 @@ The design and provider contract are in [`docs/DESIGN.md`](docs/DESIGN.md).
   Swagger UI)
 - **Web:** https://paysplit-web-live.onrender.com (`/` and `/sign-in` return 200)
 
-Verified 2026-12-19: deploy of commit `4a57d77`, `/health` 200, `/docs` 200, web page title
-`PaySplit — your salary, split automatically`, CORS allows the web origin, CI green. The
-Render env still holds placeholder keys for Clerk, Dojah, HePaid, SMTP and
-`INTERNAL_TICK_SECRET`, so `/sign-in` shows "Clerk is not configured for this deployment" and
-live provider proof is still blocked. Add real keys in Render to enable them. Delete the old
-`paysplit-api` / `paysplit-web` Render services if they still exist.
+Verified 2026-12-20: `/health` returns 200 and `/health/auth` reports `ok: true` with a
+reachable JWKS. The API now derives the Clerk issuer/JWKS from `CLERK_PUBLISHABLE_KEY` and
+falls back across candidate JWKS URLs, so a stale `CLERK_JWKS_URL` no longer breaks sign-in.
+With a real Clerk test session, the live API returns 200 for `/profile`, `/onboarding/checklist`,
+`/kyc/options`, `/kyc/verifications/me`, `/accounts/savings`, `/beneficiaries`, `/split-rules`,
+`/settings`, `/notifications`, `/sandbox/status` and `/dashboard`; the live dashboard renders
+the new pill navigation (Dashboard, Transactions, Destinations, Split Rules, Analytics), hero
+actions and data/empty states. New web routes: `/analytics`, `/destinations/wallets/:id` and
+`/destinations/beneficiaries/:id`.
+
+Known live gap: `GET /banks` on the live API returns 503 `BANK_LIST_UNAVAILABLE`, because the
+HePaid key currently configured in Render is not accepted by the HePaid sandbox (the same
+endpoint succeeds with a valid `hp_test_sk_…` key). Set a valid `HEPAID_SECRET_KEY` and
+`HEPAID_WEBHOOK_SECRET` (plus `DOJAH_APP_ID`/`DOJAH_SECRET_KEY` and `SMTP_*`) in the Render
+dashboard to enable live provider flows; never commit them. `GET /health/auth` is a public,
+secret-free diagnostic for Clerk configuration.
 
 Demo steps (see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) and [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md)):
 
@@ -362,7 +373,10 @@ from `nextRunAt`.
 All are validated with zod at API boot; the process refuses to start on a missing or malformed
 value and never prints the value. `.env.example` contains placeholders only. Production secrets
 belong in the Render dashboard, never in the repo. The web service also reads `NEXT_PUBLIC_API_URL`
-and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` at build time.
+and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` at build time. `CLERK_JWKS_URL` and `CLERK_ISSUER` are
+optional when `CLERK_PUBLISHABLE_KEY` is set: the API derives `https://<frontend-api-host>` from
+the publishable key and falls back across candidate JWKS URLs. Blank env values (`""`) are
+treated as unset.
 
 ## Money, ledger and idempotency (implemented in Phase 0)
 
@@ -432,22 +446,21 @@ stale, and runs the Playwright/axe suite.
 
 ## Known limitations
 
-- **Live provider/SMTP proof is still outstanding.** The local `.env` currently has Neon URLs
-  only; HePaid, Dojah, Clerk and SMTP variables hold placeholders. HePaid/Dojah endpoints were
-  checked against current docs and `pnpm proof:providers` is ready, but no live sandbox credit,
-  signed webhook delivery, transfer or real email has been executed here. See
-  [`docs/PROOF.md`](docs/PROOF.md) for the exact checklist and how to capture sanitized evidence.
+- **Live provider/SMTP proof is still outstanding.** The live deployment serves Clerk auth and
+  the app against Neon, but the Render environment's HePaid key is rejected by the sandbox
+  (`GET /banks` → 503 `BANK_LIST_UNAVAILABLE`), and Dojah/SMTP live proof has not been captured
+  here. Set valid sandbox credentials in Render and re-run `pnpm proof:providers` to capture
+  sanitized evidence. See [`docs/PROOF.md`](docs/PROOF.md) for the exact checklist. Any key or
+  password pasted in chat earlier must be rotated before relying on it.
 - **Neon is verified (2026-12-16).** Migrations, double seed, `pnpm verify:db` (9/9), the
   pooled-connection worker/job-queue checks and the two-connection race test passed against
   project `shy-salad-46006533`; see [`docs/PROOF.md`](docs/PROOF.md) §1.1. Local unit and
   integration tests still use embedded PGlite.
-- **No hosted deployment has been executed from this repo.** `render.yaml` and
-  `docs/DEPLOYMENT.md` are ready for a Render Blueprint deploy, but the dashboard apply needs
-  your Render login and the real secrets. No webhook registration or live tick has run yet.
-  The two default `*.onrender.com` hostnames currently belong to older services.
+- **Deployed on Render.** `paysplit-api-live` and `paysplit-web-live` run from `main` with
+  `autoDeploy: true`; the 2026-12-20 browser pass confirmed Clerk sign-in and the live dashboard.
+  Real-API browser tests use a Clerk test account and currently see empty application data.
 - **Playwright flows use the mocked API.** The e2e suite covers the web UI and axe checks
-  against `apps/web/e2e/mock-api.ts`, not the live API. A real-API browser pass is pending the
-  Render deployment.
+  against `apps/web/e2e/mock-api.ts`, not the live API.
 - **Email has never been sent for real.** Nodemailer is wired to `SMTP_*` and unit-tested with a
   fake transport; delivery remains a side effect that never fails a webhook/split. Test mode keys
   and a sandbox mailbox are required for live proof.
@@ -455,4 +468,4 @@ stale, and runs the Playwright/axe suite.
   webhook to reconcile; a timeout is recorded as `FAILED` with a provider error code and the user
   can retry. Liveness is required before `VERIFIED` (`LIVENESS_FAILED`).
 - **Design reference screenshots only.** `apps/web` uses baseline tokens in `app/globals.css`
-  derived from the supplied screenshots; there is no live Figma connection.
+  derived from the supplied Figma/screenshots; there is no live Figma connection.

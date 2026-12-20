@@ -6,20 +6,19 @@ proven is marked **UNPROVEN** and named with what is still needed.
 Status key: **Proven locally** = test or command executed in this repo; **Proven (Neon)** = run
 against the hosted Neon database; **UNPROVEN** = not executed yet.
 
-**Deployment status (2026-12-19):** API and web are live on Render:
-`https://paysplit-api-live.onrender.com` (`/health` 200, `/docs` 200) and
-`https://paysplit-web-live.onrender.com` (`/` and `/sign-in` 200), deploy of commit `4a57d77`.
-CORS allows the web origin and CI is green on `4a57d77`. **Live Clerk sign-up and provider
-proof are still UNPROVEN**: the Render env holds placeholders for Clerk, Dojah, HePaid, SMTP
-and `INTERNAL_TICK_SECRET` (so `/sign-in` shows "Clerk is not configured"). Real provider/SMTP
-proof is blocked until real credentials exist. Old `paysplit-api` / `paysplit-web` Render
-services should be deleted.
+**Deployment status (2026-12-20):** API and web are live on Render:
+`https://paysplit-api-live.onrender.com` (`/health` 200, `/health/auth` ok) and
+`https://paysplit-web-live.onrender.com` (landing, Clerk sign-in and authenticated dashboard
+verified with a real Clerk test session; see `docs/PROOF.md` §3b). **Live provider proof
+(HePaid, Dojah, SMTP) remains UNPROVEN**: the Render env's HePaid key is rejected by the
+sandbox (`GET /banks` → 503 `BANK_LIST_UNAVAILABLE`), and Dojah/SMTP sandbox values are not
+evidenced here. Real provider/SMTP proof needs valid sandbox credentials in Render.
 
 ## Core product
 
 | Requirement                                                | Where satisfied                                                                                                                                        | Evidence / status                                                                                                                                                                                  |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Users sign up and sign in                                  | `apps/web/app/sign-in`, `apps/web/app/sign-up`, `apps/web/components/auth-page.tsx`; API guard in `apps/api/src/auth/auth.guard.ts`                    | Playwright (mocked API) sign-in/onboarding flows pass; Clerk live sign-up **UNPROVEN** (needs Render + Clerk origins)                                                                              |
+| Users sign up and sign in                                  | `apps/web/app/sign-in`, `apps/web/app/sign-up`, `apps/web/components/auth-page.tsx`; API guard in `apps/api/src/auth/auth.guard.ts`                    | Playwright (mocked API) sign-in/onboarding flows pass; Clerk live sign-in verified 2026-12-20 with a real Clerk test session (`/health/auth` ok; authenticated live API reads 200, live dashboard rendered) |
 | KYC with BVN/NIN and liveness before disbursement          | `apps/api/src/kyc/dojah.client.ts`, `kyc.service.ts`, `disbursement.gate.ts`, `disbursement.guard.ts`; UI `apps/web/app/(app)/onboarding/kyc/page.tsx` | Unit tests `kyc/*.test.ts` prove decisions, `LIVENESS_FAILED` gate and PII minimisation; Playwright KYC flow passes against mock; real Dojah sandbox **UNPROVEN** (missing `DOJAH_*` credentials)  |
 | Unverified users cannot disburse (server enforced)         | `DisbursementGuard` / `DISBURSEMENT_GATE` on split, transfer and collection routes                                                                     | Proven locally (`disbursement.guard.test.ts`, `splits.integration.test.ts` unverified-user check)                                                                                                  |
 | Salary setup (income, wallet, recipient, first rule)     | `apps/web/components/salary-setup-dialog.tsx`; profile/checklist endpoints in `apps/api/src/profile`                                                   | Playwright flow passes against mock; live pass **UNPROVEN**                                                                                                                                        |
@@ -48,7 +47,7 @@ services should be deleted.
 | Automated tests for money and failure paths                                             | `packages/shared/src/*.test.ts`, `apps/api/src/**/*.test.ts`, `apps/web/lib/*.test.ts`                | API: 30 files / 166 tests passed (1 remote-only skipped locally); shared: 3 files / 31 tests; web: 2 files / 19 tests |
 | Typecheck, lint, build                                                                  | Root scripts `pnpm typecheck`, `pnpm lint`, `pnpm build`; `.github/workflows/ci.yml`                  | CI runs them on every push to `main`                                                                                  |
 | CI on main                                                                              | `.github/workflows/ci.yml` (Postgres service, migrations, OpenAPI staleness, tests, Playwright + axe) | **Proven**: `verify` passed on `4a57d77` (2026-12-19); earlier run 50076299149 on `61d44a6` passed (2026-12-17)   |
-| Playwright end-to-end flows                                                             | `apps/web/e2e/flows.spec.ts`                                                                          | Passed locally against mocked API (commit `2997ac4`); real-API pass **UNPROVEN**                                      |
+| Playwright end-to-end flows                                                             | `apps/web/e2e/flows.spec.ts`                                                                          | Passed 6/6 locally against mocked API (2026-12-20); real-API pass **UNPROVEN**                                      |
 | Accessibility (WCAG)                                                                    | `apps/web/e2e/a11y.spec.ts` (axe), contrast fixes in `9c99615`                                        | Passed locally against mocked API; live UI review **UNPROVEN**                                                        |
 | Cross-user authorization                                                                | Integration tests in `apps/api/src/integration/authorization.integration.test.ts`                     | Proven locally                                                                                                        |
 | OpenAPI document and typed client                                                       | `apps/api` Swagger `/docs`, `packages/api-client`                                                     | `pnpm openapi:generate` output committed stable; CI staleness check configured                                        |

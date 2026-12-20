@@ -248,13 +248,13 @@ export default function DashboardPage() {
               </button>
               <Link
                 href="/destinations?new=wallet"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2F9BEF] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1C77BE]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#155A94] px-3.5 text-xs font-semibold text-white transition hover:bg-[#114A7A]"
               >
                 <Plus aria-hidden="true" className="h-3.5 w-3.5" /> Create Wallet
               </Link>
               <Link
                 href="/split-rules"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#13A452] px-3.5 text-xs font-semibold text-white transition hover:bg-[#0F8A44]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0E7A3D] px-3.5 text-xs font-semibold text-white transition hover:bg-[#0B6532]"
               >
                 <Play aria-hidden="true" className="h-3.5 w-3.5 fill-current" /> Run Split Now
               </Link>

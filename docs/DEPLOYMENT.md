@@ -68,7 +68,7 @@ Enter these secrets in the Render dashboard (never commit them):
 | Variable                                                                                  | Notes                                                                            |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `DATABASE_URL` / `DIRECT_DATABASE_URL`                                                    | Neon pooled and direct URLs                                                      |
-| `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_JWKS_URL`, `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES` | Clerk test app; JWKS is the issuer's `/.well-known/jwks.json`; authorized parties is the exact web origin |
+| `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_JWKS_URL`, `CLERK_ISSUER`, `CLERK_AUTHORIZED_PARTIES` | Clerk test app; authorized parties is the exact web origin. `CLERK_JWKS_URL`/`CLERK_ISSUER` are optional when `CLERK_PUBLISHABLE_KEY` is set (the issuer/JWKS are derived from the publishable key and the API falls back across candidate JWKS URLs). Check `GET /health/auth` for a secret-free diagnostic |
 | `API_PUBLIC_URL`                                                                          | e.g. `https://paysplit-api-live.onrender.com`                                         |
 | `WEB_ORIGIN`                                                                              | Exact Render web origin, no trailing slash (API CORS allow-list)                 |
 | `HEPAID_SECRET_KEY`, `HEPAID_WEBHOOK_SECRET`                                              | `hp_test_sk_…` and `whsec_…`; the env schema rejects live keys                   |

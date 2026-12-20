@@ -90,6 +90,18 @@ Observed (2026-12-17):
   pass against the stateful mocked API (`apps/web/e2e/mock-api.ts`). The live-API browser pass
   is still pending deployment.
 
+Observed (2026-12-20, after the Clerk/auth, UI and accessibility updates):
+
+- API: **31 test files passed, 173 tests passed** (1 remote-only race file skipped unless
+  `REMOTE_TEST_DATABASE_URL` is set).
+- Shared: **3 test files passed, 31 tests passed**.
+- Web unit: **2 test files passed, 19 tests passed**; `tsc --noEmit` passes for API and web.
+- Playwright e2e + axe: full suite re-run against the mocked API after darkening the dashboard
+  primary buttons to WCAG AA contrast and relaxing the local dev-compile timeouts
+  (test 120s, expect 20s). **6/6 passed** (4 axe checks + both flows) with `workers: 1`, which
+  stops parallel tests from triggering Next.js dev recompiles mid-navigation. This is the
+  mocked-API suite; the live-provider browser pass remains blocked on valid Render credentials.
+
 Executed coverage highlights:
 
 - Ledger postings, pay-in journal, append-only/negative-balance triggers (via DB integration).
@@ -167,6 +179,33 @@ written to `packages/api-client/src/generated.ts`, and the typed client passes s
 CI regenerates these files and runs `git diff --exit-code -- packages/api-client` so stale
 output fails the build. The package is consumed by the Next.js web app in `apps/web`.
 
+## 3b. Live deployment verification (executed 2026-12-19/20)
+
+The Render deployment (`paysplit-api-live` and `paysplit-web-live`) was exercised against the
+live services with a real Clerk test session. No secrets were printed.
+
+| Check | Observed |
+| --- | --- |
+| `GET https://paysplit-api-live.onrender.com/health` | 200 `{status:"ok"}` |
+| `GET /health/auth` (new public diagnostic) | `ok: true`, issuer and JWKS reachable; the API derives the Clerk issuer/JWKS from `CLERK_PUBLISHABLE_KEY` and falls back across candidate JWKS URLs |
+| Authenticated live API requests with a Clerk test session | 200 for `/profile`, `/onboarding/checklist`, `/kyc/options`, `/kyc/verifications/me`, `/accounts/savings`, `/beneficiaries`, `/split-rules`, `/settings`, `/notifications?limit=5`, `/sandbox/status`, `/dashboard`; `/accounts/collection` returned 404 `NO_COLLECTION_ACCOUNT` (not provisioned for this fresh user) |
+| Live web dashboard (`https://paysplit-web-live.onrender.com/dashboard`) | rendered the pill navigation (Dashboard, Transactions, Destinations, Split Rules, Analytics), hero actions (Simulate salary, Export, Create Wallet, Run Split Now), stat cards, charts and empty states |
+| `GET /banks` on the live API | **503 `BANK_LIST_UNAVAILABLE`** — the HePaid key configured in the Render environment is not accepted by the HePaid sandbox; the same `GET /banks?currency=NGN` call succeeds against the HePaid dev host with a valid `hp_test_sk_…` key |
+| New web routes | `/analytics`, `/destinations/wallets/:id`, `/destinations/beneficiaries/:id` added; web typecheck passes |
+| Web unit tests | 19/19 pass |
+| Shared package tests | 31/31 pass |
+| Web Playwright + axe | 6/6 passed against mocked API on 2026-12-20 after the dashboard contrast fix (action buttons darkened to meet WCAG AA) |
+
+Root cause of the earlier live "Failed to fetch": the Render `CLERK_JWKS_URL` pointed at a
+mistyped host (`good-blowfish3134` instead of `good-blowfish-3134`), so token verification
+failed with 401. The verifier now accepts the publishable-key-derived JWKS candidate, records
+which candidate works, and maps token/JWKS failures to specific `AUTH_*` codes.
+
+Remaining live configuration gap: set a valid `HEPAID_SECRET_KEY` / `HEPAID_WEBHOOK_SECRET`,
+`DOJAH_APP_ID` / `DOJAH_SECRET_KEY` and `SMTP_*` in the Render dashboard to enable live
+HePaid, KYC and email flows. Do not commit these values; rotate any credential that was pasted
+in chat or shared in plain text before using it.
+
 ## 4. Live provider/SMTP proof (BLOCKED — credentials not present)
 
 As of 2026-12-17 the local `.env` has real Neon connection URLs, but `HEPAID_SECRET_KEY`,
@@ -235,13 +274,13 @@ Expected live checklist once credentials are supplied (script + manual steps):
 | ------------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Provision free hosted Postgres (Neon) + run migrations there  | PASS (2026-12-16) | Verified in §1.1; migrations, seed twice, `verify:db` 9/9, pooled race test and locks all passed on Neon                                                                                |
 | Next.js web app built and unit/e2e tested                     | PASS            | All pages exist; web unit tests and Playwright/axe against the mocked API pass (`2997ac4`)                                                                                                |
-| Render Blueprint deployment (API + web)                       | BLOCKED         | `main` pushed (Blueprint + CI fix); needs Render dashboard apply and real secrets. No Render credential is available here. The default `paysplit-api` / `paysplit-web` hostnames currently belong to older services (web page dated 2026-12-11; API has no `/health`) |
+| Render Blueprint deployment (API + web)                       | PASS (2026-12-20) | `paysplit-api-live` and `paysplit-web-live` are live on Render from `main`; `/health`, `/health/auth`, Clerk sign-in and the authenticated live dashboard verified in §3b |
 | CI green on `main`                                            | PASS            | GitHub Actions run 50076299149 on commit `61d44a6` passed all steps (typecheck, lint, db validate, migrations, OpenAPI freshness, API + shared + web tests with Postgres 16, Playwright + axe) |
-| Live HePaid sandbox calls (banks/VA/resolve/transfer/balance) | BLOCKED         | `.env` has placeholder `HEPAID_SECRET_KEY` / `HEPAID_WEBHOOK_SECRET`; real test credentials needed                                                                                        |
+| Live HePaid sandbox calls (banks/VA/resolve/transfer/balance) | BLOCKED         | The Render env HePaid key is rejected by the sandbox (`GET /banks` → 503 `BANK_LIST_UNAVAILABLE`, 2026-12-20); a valid `hp_test_sk_…` key succeeds from the dev host. Set valid test keys in Render |
 | Real signed HePaid webhook delivery to deployed API           | BLOCKED         | Needs deployed API URL + real webhook secret + Monnify Bank Simulator credit                                                                                                             |
 | Live Dojah NIN/BVN/liveness                                   | BLOCKED         | `.env` has placeholder `DOJAH_APP_ID` / `DOJAH_SECRET_KEY`; credentials and a sandbox selfie needed                                                                                      |
 | Real SMTP email                                               | BLOCKED         | `.env` has placeholder `SMTP_*`; real SMTP/ZeptoMail credentials needed                                                                                                                  |
-| Real-API browser pass with a fresh Clerk user                 | BLOCKED         | Needs deployed URLs and Clerk origins                                                                                                                                                   |
+| Real-API browser pass with a fresh Clerk user                 | PARTIAL         | Clerk sign-in, authenticated API reads and live dashboard rendering verified 2026-12-20 (§3b); provider-backed actions remain blocked by the Render env keys above |
 
 No live proof result is fabricated. Re-run `pnpm verify:db`, the test suites and
 `pnpm proof:providers` after credentials are added and update this file with the observed
