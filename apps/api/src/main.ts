@@ -29,7 +29,13 @@ async function bootstrap(): Promise<void> {
   if (!env) return;
 
   // rawBody keeps the exact bytes the HePaid webhook signature covers.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+    bodyParser: false,
+  });
+  // Selfies arrive as base64 JSON; the default 100kb parser limit rejects normal photos.
+  app.useBodyParser('json', { limit: '8mb' });
+  app.useBodyParser('urlencoded', { limit: '1mb', extended: true });
   app.set('trust proxy', 1);
 
   app.use(

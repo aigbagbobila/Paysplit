@@ -30,6 +30,7 @@ test.describe('PaySplit flows (mocked API)', () => {
       mimeType: 'image/png',
       buffer: Buffer.from(PNG_BASE64, 'base64'),
     });
+    await expect(page.getByAltText('Selfie preview')).toBeVisible();
     await page.getByRole('button', { name: /Verify Identity/i }).click();
     await expect(page.getByRole('heading', { name: 'Identity Verified' })).toBeVisible();
 
@@ -84,6 +85,26 @@ test.describe('PaySplit flows (mocked API)', () => {
     await page.getByRole('button', { name: 'Mother', exact: true }).click();
     await expect(page.getByText(/Timeline|Ledger entries/i).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /Retry failed item|Refresh status/i })).toBeVisible();
+  });
+
+  test('liveness selfie can be captured from the camera', async ({ page }) => {
+    await installMockApi(page);
+    await page.goto('/onboarding/kyc');
+    await page.getByRole('button', { name: /Start Verification/i }).click();
+    await page.getByLabel('State of residence').selectOption('Lagos');
+    await page.getByLabel('City or town').fill('Ikeja');
+    await page.getByRole('button', { name: /Save and continue/i }).click();
+    await page.getByLabel(/BVN number/i).fill('22222222222');
+    await page.getByRole('button', { name: /Continue to selfie/i }).click();
+
+    await page.getByRole('button', { name: /Take selfie/i }).click();
+    const capture = page.getByRole('button', { name: /Capture photo/i });
+    await expect(capture).toBeEnabled();
+    await capture.click();
+    await expect(page.getByAltText('Selfie preview')).toBeVisible();
+
+    await page.getByRole('button', { name: /Verify Identity/i }).click();
+    await expect(page.getByRole('heading', { name: 'Identity Verified' })).toBeVisible();
   });
 
   test('failed transfer can be retried from the transaction drawer', async ({ page }) => {

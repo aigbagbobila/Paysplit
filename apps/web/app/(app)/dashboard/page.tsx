@@ -162,7 +162,10 @@ export default function DashboardPage() {
     );
   }
 
-  const firstName = profile?.fullName?.trim().split(/\s+/)[0] || 'there';
+  const firstName =
+    profile?.fullName?.trim().split(/\s+/)[0] ||
+    profile?.email?.split('@')[0]?.trim() ||
+    'there';
   const collection = dashboard.collection;
   const checklist = checklistQuery.data;
   const pendingChecklist = checklist?.items.filter((item) => !item.complete) ?? [];

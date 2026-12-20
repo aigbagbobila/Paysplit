@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -26,6 +26,11 @@ import { PageHeader } from '@/components/page-header';
 import { useToast } from '@/components/toast';
 import { Badge, Button, Card, ErrorState, Field, Input, LoadingState, Select } from '@/components/ui';
 import { titleCase } from '@/lib/format';
+import {
+  SELFIE_MAX_INPUT_BYTES,
+  fileToSelfieBase64,
+  videoFrameToSelfieBase64,
+} from '@/lib/selfie';
 
 type Step = 'intro' | 'location' | 'details' | 'biometrics' | 'result';
 type IdType = 'BVN' | 'NIN';
@@ -68,8 +73,31 @@ export default function KycPage() {
   const [idError, setIdError] = useState('');
   const [selfie, setSelfie] = useState<string | null>(null);
   const [selfieError, setSelfieError] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [videoReady, setVideoReady] = useState(false);
   const [result, setResult] = useState<{ status: string; failureReason: string | null; idLast4: string | null; idType: string | null } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stopCamera = useCallback(() => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCameraOpen(false);
+    setCameraStarting(false);
+    setVideoReady(false);
+  }, []);
+
+  useEffect(() => {
+    if (!cameraOpen || !streamRef.current || !videoRef.current) return;
+    videoRef.current.srcObject = streamRef.current;
+    void videoRef.current.play().catch(() => undefined);
+  }, [cameraOpen]);
+
+  useEffect(() => stopCamera, [stopCamera]);
 
   const optionsQuery = useQuery({
     queryKey: ['kyc-options'],
@@ -194,29 +222,75 @@ export default function KycPage() {
     },
   });
 
-  function onPickSelfie(file: File | null) {
+  async function startCamera() {
     setSelfieError('');
+    setCameraError('');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('Camera is not available in this browser. Upload a photo instead.');
+      return;
+    }
+    setCameraStarting(true);
+    setVideoReady(false);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraOpen(true);
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        setCameraError('Camera permission was denied. Allow camera access or upload a photo instead.');
+      } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+        setCameraError('No camera was found on this device. Upload a photo instead.');
+      } else if (name === 'NotReadableError') {
+        setCameraError('The camera is busy in another app. Close it and try again, or upload a photo.');
+      } else {
+        setCameraError('Could not start the camera. Upload a photo instead.');
+      }
+    } finally {
+      setCameraStarting(false);
+    }
+  }
+
+  function captureSelfie() {
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      const base64 = videoFrameToSelfieBase64(video);
+      setSelfie(base64);
+      setSelfieError('');
+      setCameraError('');
+      stopCamera();
+    } catch (error) {
+      setCameraError(error instanceof Error ? error.message : 'Could not capture the photo. Try again.');
+    }
+  }
+
+  async function onPickSelfie(file: File | null) {
+    setSelfieError('');
+    setCameraError('');
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setSelfieError('Choose an image file (JPEG, PNG or WebP).');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setSelfieError('The image must be 5 MB or smaller.');
+    if (file.size > SELFIE_MAX_INPUT_BYTES) {
+      setSelfieError('The image must be 20 MB or smaller.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const value = String(reader.result ?? '');
-      const base64 = value.includes(',') ? value.slice(value.indexOf(',') + 1) : value;
+    try {
+      const base64 = await fileToSelfieBase64(file);
       if (!base64) {
         setSelfieError('Could not read that image. Try another file.');
         return;
       }
+      stopCamera();
       setSelfie(base64);
-    };
-    reader.onerror = () => setSelfieError('Could not read that image. Try another file.');
-    reader.readAsDataURL(file);
+    } catch {
+      setSelfieError('Could not read that image. Use a JPEG, PNG or WebP photo.');
+    }
   }
 
   function validateDetails(): boolean {
@@ -243,7 +317,7 @@ export default function KycPage() {
     );
   }
   const options = optionsQuery.data;
-  const name = profileQuery.data?.fullName?.trim() || 'there';
+  const name = profileQuery.data?.fullName?.trim() || profileQuery.data?.email?.split('@')[0] || 'there';
 
   if (step === 'result' && result) {
     const verified = result.status === 'VERIFIED';
@@ -663,7 +737,36 @@ export default function KycPage() {
         <div className="mt-6 grid gap-5 md:grid-cols-[1fr_0.9fr]">
           <div>
             <div className="relative flex min-h-[260px] items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50">
-              {selfie ? (
+              {cameraOpen ? (
+                <>
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    aria-label="Camera preview"
+                    onLoadedMetadata={() => setVideoReady(true)}
+                    className="h-[320px] w-full scale-x-[-1] object-cover"
+                  />
+                  <div className="absolute inset-x-0 bottom-3 flex justify-center gap-2 px-3">
+                    <button
+                      type="button"
+                      disabled={!videoReady}
+                      onClick={captureSelfie}
+                      className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#155A94] px-4 text-xs font-semibold text-white shadow transition hover:bg-[#114A7A] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Camera aria-hidden="true" className="h-4 w-4" /> Capture photo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopCamera}
+                      className="inline-flex h-10 items-center rounded-lg bg-white/95 px-4 text-xs font-medium text-slate-700 shadow hover:bg-white"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              ) : selfie ? (
                 <>
                   <img
                     src={`data:image/jpeg;base64,${selfie}`}
@@ -674,7 +777,7 @@ export default function KycPage() {
                     type="button"
                     onClick={() => {
                       setSelfie(null);
-                      fileRef.current?.click();
+                      setSelfieError('');
                     }}
                     className="absolute bottom-3 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium text-slate-700 shadow"
                   >
@@ -686,29 +789,33 @@ export default function KycPage() {
                   <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-white text-[#1C77BE] shadow-sm">
                     <Camera className="h-6 w-6" />
                   </div>
-                  <p className="mt-3 text-sm font-medium text-slate-800">Take or upload a clear selfie</p>
-                  <p className="mt-1 text-xs text-slate-600">JPEG, PNG or WebP up to 5 MB</p>
-                  <Button className="mt-4" variant="outline" onClick={() => fileRef.current?.click()}>
-                    <Upload aria-hidden="true" className="h-4 w-4" /> Choose selfie
-                  </Button>
+                  <p className="mt-3 text-sm font-medium text-slate-800">Take a live selfie or upload a photo</p>
+                  <p className="mt-1 text-xs text-slate-600">JPEG, PNG or WebP up to 20 MB</p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <Button loading={cameraStarting} onClick={() => void startCamera()}>
+                      <Camera aria-hidden="true" className="h-4 w-4" /> Take selfie
+                    </Button>
+                    <Button variant="outline" onClick={() => fileRef.current?.click()}>
+                      <Upload aria-hidden="true" className="h-4 w-4" /> Upload photo
+                    </Button>
+                  </div>
                 </div>
               )}
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/*"
-                capture="user"
+                accept="image/jpeg,image/png,image/webp"
                 className="sr-only"
                 aria-label="Upload selfie"
                 onChange={(event) => {
-                  onPickSelfie(event.target.files?.[0] ?? null);
+                  void onPickSelfie(event.target.files?.[0] ?? null);
                   event.currentTarget.value = '';
                 }}
               />
             </div>
-            {selfieError ? (
+            {selfieError || cameraError ? (
               <p role="alert" className="mt-2 text-xs font-medium text-rose-600">
-                {selfieError}
+                {selfieError || cameraError}
               </p>
             ) : null}
           </div>
@@ -744,7 +851,14 @@ export default function KycPage() {
         ) : null}
 
         <div className="mt-7 flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
-          <Button variant="outline" disabled={submit.isPending} onClick={() => setStep('details')}>
+          <Button
+            variant="outline"
+            disabled={submit.isPending}
+            onClick={() => {
+              stopCamera();
+              setStep('details');
+            }}
+          >
             <ArrowLeft aria-hidden="true" className="h-4 w-4" /> Back
           </Button>
           <Button
@@ -754,6 +868,7 @@ export default function KycPage() {
                 setSelfieError('Take or upload a selfie to continue.');
                 return;
               }
+              stopCamera();
               submit.mutate();
             }}
           >

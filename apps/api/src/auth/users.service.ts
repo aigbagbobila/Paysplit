@@ -29,7 +29,21 @@ export class UsersService implements UserResolver {
 
   async findOrProvision(clerkUserId: string): Promise<AuthenticatedUser> {
     const existing = await this.prisma.user.findUnique({ where: { clerkUserId } });
-    if (existing) return toAuthenticatedUser(existing);
+    if (existing) {
+      if (existing.fullName?.trim()) return toAuthenticatedUser(existing);
+
+      const profile = await this.directory.getProfile(clerkUserId).catch(() => null);
+      if (profile?.fullName?.trim()) {
+        const updated = await this.prisma.user
+          .update({
+            where: { clerkUserId },
+            data: { fullName: profile.fullName.trim() },
+          })
+          .catch(() => existing);
+        return toAuthenticatedUser(updated);
+      }
+      return toAuthenticatedUser(existing);
+    }
 
     const profile = await this.directory.getProfile(clerkUserId);
 

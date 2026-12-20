@@ -11,6 +11,7 @@ interface ClerkEmail {
 interface ClerkUserResponse {
   first_name?: string | null;
   last_name?: string | null;
+  username?: string | null;
   primary_email_address_id?: string | null;
   email_addresses?: ClerkEmail[];
 }
@@ -57,7 +58,12 @@ export class HttpClerkDirectory implements ClerkDirectory {
       .map((part) => (typeof part === 'string' ? part.trim() : ''))
       .filter(Boolean)
       .join(' ');
+    const username = typeof data.username === 'string' ? data.username.trim() : '';
+    const emailHandle = email.split('@')[0]?.trim() ?? '';
 
-    return { email, fullName: fullName.length > 0 ? fullName : null };
+    return {
+      email,
+      fullName: fullName || username || emailHandle || null,
+    };
   }
 }

@@ -70,8 +70,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [pathname]);
 
   const unread = notificationsQuery.data?.unread ?? 0;
-  const name = profileQuery.data?.fullName?.trim() || 'PaySplit user';
   const email = profileQuery.data?.email ?? '';
+  const name = profileQuery.data?.fullName?.trim() || email.split('@')[0]?.trim() || 'Account';
 
   const commands = useMemo(
     () => [
