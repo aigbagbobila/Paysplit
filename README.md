@@ -3,6 +3,8 @@
 PaySplit splits an incoming salary into savings and payments to beneficiaries automatically, every
 pay cycle, and keeps a double-entry record of every kobo.
 
+**DEMO VIDEO:** https://www.loom.com/share/85c409241df44b94a89ba3e521afc186
+
 **Status: API and Next.js web app are live on Render; Neon is migrated and seeded; the full
 test-mode flow works on the live deployment (verified 2026-12-20).** With a real Clerk test
 session the live app completed KYC through the Dojah sandbox, provisioned a HePaid Wema
