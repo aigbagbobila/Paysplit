@@ -259,6 +259,21 @@ response time was not re-probed because the saved Clerk browser session used for
 expired; the non-blocking behaviour is covered by unit tests (a never-resolving mail send no
 longer delays `notify()`).
 
+Stuck sign-up protect-check addressed 2026-12-20: `/sign-up/protect-check` is Clerk Protect's
+challenge step ("Challenge suspicious sign-ups" and "Require Device Intelligence checks", both
+default-on for new instances). Live probes showed a normal headed browser passes the step
+transparently (the specter probe runs and sign-up continues to `/sign-up/verify-email-address`,
+including on a cold profile), while automation-flagged headless browsers receive an invisible
+Cloudflare Turnstile challenge that never resolves — and `@clerk/ui` 1.48.0 keeps showing
+"Verifying your request" with no timeout for a stalled in-flight challenge. The challenge is
+enforced by the Clerk instance, so the definitive switch is Clerk Dashboard → Protect →
+Protections → disable "Challenge suspicious sign-ups" (and Device Intelligence) for the demo
+instance. In the app, `ProtectCheckHelp` now watches `/sign-in/protect-check` and
+`/sign-up/protect-check` and, if the step has not moved on after 12 s, shows guidance (VPN / ad
+blocker / in-app browser) with "Try again" and "Start over" actions; verified against a local
+production build with the live Clerk keys (panel appeared at 12.6 s and "Start over" returned to
+`/sign-up`).
+
 Still not evidenced live: real SMTP email delivery (no real inbox was checked) and a signed
 inbound HePaid webhook (the live credit was the demo salary simulator, so no provider webhook
 was delivered). The Render environment now has HePaid and Dojah sandbox credentials that work

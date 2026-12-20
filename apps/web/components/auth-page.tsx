@@ -7,6 +7,7 @@ import { SignIn, SignUp } from '@clerk/nextjs';
 import { ArrowLeft, KeyRound } from 'lucide-react';
 import { Logo } from './logo';
 import { setDevToken, useAuthState } from './providers';
+import { ProtectCheckHelp } from './protect-check-help';
 import { DEV_AUTH_ENABLED } from '@/lib/dev-auth';
 import { Button, Textarea } from './ui';
 
@@ -59,6 +60,8 @@ export function AuthPage({ mode }: { mode: 'sign-in' | 'sign-up' }) {
                 <h1 className="mt-4 text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
                 <p className="mt-2 text-sm leading-relaxed text-slate-600">{subtitle}</p>
               </div>
+
+              {clerkEnabled ? <ProtectCheckHelp mode={mode} /> : null}
 
               {clerkEnabled ? (
                 <div className="mt-6 flex justify-center">
