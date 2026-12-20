@@ -242,7 +242,8 @@ message and the recipient forms now point testers at the only sandbox-resolvable
 `400 NAME_ENQUIRY_FAILED`). Live `/onboarding` recipient step shows the hint and the run had
 no API errors.
 
-Stuck-loading actions fixed in `b7194f6` (live-verified 2026-12-20): identity verification,
+Stuck-loading actions fixed in `b7194f6` (root cause live-verified 2026-12-20): identity
+verification,
 simulate salary and rule saves completed on the server, but the web page kept spinning until the
 user navigated away while the bell already showed the completion notification. Cause:
 `NotificationsService.notify()` awaited `EmailService.send()` inside those request handlers after
@@ -253,7 +254,10 @@ notification was readable via `GET /notifications` 4 seconds in. `notify()` now 
 in the background (failures logged and swallowed) and the transporter uses bounded timeouts
 (`connectionTimeout` 10 s, `greetingTimeout` 10 s, `socketTimeout` 20 s). In-app notifications
 are unaffected; outbound email delivery from Render remains unproven because the host blocks
-SMTP — the log shows `Notification email failed to send` within 10 s.
+SMTP — the log shows `Notification email failed to send` within 10 s. The post-fix live
+response time was not re-probed because the saved Clerk browser session used for live probes
+expired; the non-blocking behaviour is covered by unit tests (a never-resolving mail send no
+longer delays `notify()`).
 
 Still not evidenced live: real SMTP email delivery (no real inbox was checked) and a signed
 inbound HePaid webhook (the live credit was the demo salary simulator, so no provider webhook
