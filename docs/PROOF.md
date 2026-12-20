@@ -242,6 +242,19 @@ message and the recipient forms now point testers at the only sandbox-resolvable
 `400 NAME_ENQUIRY_FAILED`). Live `/onboarding` recipient step shows the hint and the run had
 no API errors.
 
+Stuck-loading actions fixed in `b7194f6` (live-verified 2026-12-20): identity verification,
+simulate salary and rule saves completed on the server, but the web page kept spinning until the
+user navigated away while the bell already showed the completion notification. Cause:
+`NotificationsService.notify()` awaited `EmailService.send()` inside those request handlers after
+inserting the in-app notification; Render's free tier drops outbound SMTP (ports 25/465/587), so
+nodemailer sat on its default 2 minute connection timeout before the HTTP response was written.
+A live probe measured `PUT /split-rules` at **120,560 ms** while the "Split rules updated"
+notification was readable via `GET /notifications` 4 seconds in. `notify()` now fires the email
+in the background (failures logged and swallowed) and the transporter uses bounded timeouts
+(`connectionTimeout` 10 s, `greetingTimeout` 10 s, `socketTimeout` 20 s). In-app notifications
+are unaffected; outbound email delivery from Render remains unproven because the host blocks
+SMTP — the log shows `Notification email failed to send` within 10 s.
+
 Still not evidenced live: real SMTP email delivery (no real inbox was checked) and a signed
 inbound HePaid webhook (the live credit was the demo salary simulator, so no provider webhook
 was delivered). The Render environment now has HePaid and Dojah sandbox credentials that work
