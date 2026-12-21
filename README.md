@@ -9,7 +9,7 @@ PaySplit is a test-mode fintech app that takes a salary credit, splits it across
 
 ## What PaySplit does
 
-Here is the whole flow in plain language:
+Here's the whole flow in plain language:
 
 1. You sign up through Clerk, then verify your identity with a BVN or NIN plus a liveness selfie (Dojah sandbox). A verified KYC unlocks money movement.
 2. PaySplit reserves a Wema virtual collection account for you through HePaid (sandbox). Your salary is paid into that account.
