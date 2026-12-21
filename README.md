@@ -114,9 +114,7 @@ This is the tool-choice writeup. The short version lives here; [`docs/TOOL_CHOIC
 | **fast-check**                           | Property tests for the money and allocation invariants.                                                                                                                                                           |
 | **ESLint + Prettier**                    | Consistent style and static checks.                                                                                                                                                                               |
 
-### AI assistant
 
-I used the **Freebuff / Codebuff coding agent** for planning, code generation, refactors, tests, CI configuration and documentation in this repository. Every change was typechecked, linted and tested locally or in CI before commit, and the results are recorded in [`docs/PROOF.md`](docs/PROOF.md). Provider and dashboard credentials were never shared with the assistant; real values live only in `.env` and the Render dashboard. Commits carry no AI co-author trailer.
 
 ### Things I deliberately left out
 
