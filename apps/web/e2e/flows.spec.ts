@@ -87,6 +87,82 @@ test.describe('PaySplit flows (mocked API)', () => {
     await expect(page.getByRole('button', { name: /Retry failed item|Refresh status/i })).toBeVisible();
   });
 
+  test('deleting a saved rule persists after a page refresh', async ({ page }) => {
+    const { state } = await installMockApi(page);
+    state.kyc = 'VERIFIED';
+    state.collection = true;
+    state.wallets.push({
+      id: 'wallet-1',
+      name: 'Rent',
+      type: 'SAVINGS',
+      purpose: null,
+      targetKobo: null,
+      balanceKobo: '0',
+      progressBps: null,
+      createdAt: '2026-12-17T08:00:00.000Z',
+    });
+    state.beneficiaries.push({
+      id: 'ben-1',
+      label: 'Mother',
+      bankCode: '044',
+      bankName: 'Access Bank',
+      maskedAccountNumber: '••••••1234',
+      resolvedAccountName: 'ADA LOVELACE',
+      status: 'ACTIVE',
+    });
+    state.rules.push(
+      {
+        id: 'rule-1',
+        name: 'Rent',
+        kind: 'FIXED',
+        fixedAmountKobo: '5000000',
+        percentBps: null,
+        destinationType: 'SAVINGS',
+        priority: 1,
+        enabled: true,
+        beneficiary: null,
+        savingsWallet: null,
+      },
+      {
+        id: 'rule-2',
+        name: 'Mother',
+        kind: 'PERCENT',
+        fixedAmountKobo: null,
+        percentBps: 1000,
+        destinationType: 'BENEFICIARY',
+        priority: 2,
+        enabled: true,
+        beneficiary: null,
+        savingsWallet: null,
+      },
+    );
+
+    await page.goto('/split-rules');
+    await expect(page.getByRole('heading', { name: 'Split Rules' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove Mother' })).toBeVisible();
+
+    // Deleting a saved rule saves immediately; no separate Save click is needed.
+    await page.getByRole('button', { name: 'Remove Mother' }).click();
+    await expect(page.getByText(/Rule deleted/i).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove Mother' })).toHaveCount(0);
+    const savedCard = page.locator('section[aria-labelledby="saved-heading"]');
+    await expect(savedCard.getByText(/Mother/)).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Split Rules' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove Rent' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Remove Mother' })).toHaveCount(0);
+    await expect(savedCard.getByText(/Mother/)).toHaveCount(0);
+
+    // Deleting the last rule also persists across a refresh.
+    await page.getByRole('button', { name: 'Remove Rent' }).click();
+    await expect(page.getByText(/No split rules yet/i)).toBeVisible();
+    await expect(savedCard.getByText(/Nothing saved yet/i)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/No split rules yet/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /Remove / })).toHaveCount(0);
+  });
+
   test('liveness selfie can be captured from the camera', async ({ page }) => {
     await installMockApi(page);
     await page.goto('/onboarding/kyc');

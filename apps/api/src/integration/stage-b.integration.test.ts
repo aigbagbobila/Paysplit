@@ -150,6 +150,19 @@ describe('DB integration — Stage B profile, wallets, rules, transactions and d
     expect(historical.ruleName).toBe('Rent');
   });
 
+  it('clears all rules when an empty set is saved and leaves new salary credits unsplit', async () => {
+    const user = await createTestUser(f, 'rule-clear');
+    await configureRules(user);
+    await expect(f.rules.replace(user.id, { rules: [] })).resolves.toEqual([]);
+    expect(await f.rules.list(user.id)).toEqual([]);
+
+    const credit = await creditPayIn(f, user);
+    await expect(f.engine.runForPayIn(credit.payInId as string)).resolves.toBeNull();
+    await expect(f.engine.runManual(user.id, 'idem-rule-clear')).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
   it('merges pay-ins, transfers and wallet allocations into a cursor-paginated feed', async () => {
     const user = await createTestUser(f, 'feed');
     await configureRules(user);

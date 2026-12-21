@@ -62,9 +62,14 @@ import {
   ordinal,
   type RuleErrors,
   type RuleForm,
-  toDraft,
+  toDrafts,
   validateRule,
 } from '@/lib/rule-builder';
+
+interface SaveVariables {
+  drafts: RuleDraft[];
+  removedRule?: { rule: RuleForm; index: number; wasDirty: boolean };
+}
 
 export default function SplitRulesPage() {
   const api = useApi();
@@ -198,9 +203,34 @@ export default function SplitRulesPage() {
   }
 
   function removeRule(key: string): void {
-    setRules((current) => current.filter((rule) => rule.key !== key));
-    setDirty(true);
+    if (saveMutation.isPending) return;
+    const index = rules.findIndex((rule) => rule.key === key);
+    const removed = index >= 0 ? rules[index] : undefined;
+    if (!removed) return;
+
+    const nextRules = rules.filter((rule) => rule.key !== key);
+    setRules(nextRules);
     setFormError(null);
+
+    const isPersisted = rulesQuery.data?.some((rule) => rule.id === key) ?? false;
+    if (!isPersisted) {
+      setDirty(JSON.stringify(nextRules) !== JSON.stringify(fromServer(rulesQuery.data ?? [])));
+      return;
+    }
+
+    const nextDrafts = toDrafts(nextRules);
+    if (!nextDrafts) {
+      setDirty(true);
+      setFormError(
+        'The rule was removed from this form, but the other rules need fixing before the change can be saved. Fix the highlighted fields and save your rules.',
+      );
+      return;
+    }
+    // Deleting a saved rule persists immediately, so a refresh cannot bring it back.
+    saveMutation.mutate({
+      drafts: nextDrafts,
+      removedRule: { rule: removed, index, wasDirty: dirty },
+    });
   }
 
   const errorsByKey = useMemo(() => {
@@ -217,22 +247,8 @@ export default function SplitRulesPage() {
     [rules],
   );
 
-  const allRulesValid = useMemo(() => {
-    if (rules.length === 0 || rules.length > MAX_RULES) return false;
-    if (percentTotalBps > MAX_PERCENT_BPS) return false;
-    return rules.every((rule) => Object.keys(errorsByKey.get(rule.key) ?? {}).length === 0);
-  }, [rules, errorsByKey, percentTotalBps]);
-
-  const drafts = useMemo<RuleDraft[] | null>(() => {
-    if (!allRulesValid) return null;
-    const converted: RuleDraft[] = [];
-    for (const rule of rules) {
-      const draft = toDraft(rule);
-      if (!draft) return null;
-      converted.push(draft);
-    }
-    return converted;
-  }, [allRulesValid, rules]);
+  const drafts = useMemo<RuleDraft[] | null>(() => toDrafts(rules), [rules]);
+  const previewDrafts = drafts && drafts.length > 0 ? drafts : null;
 
   const grossKobo = useMemo(() => {
     if (!salaryInput.trim()) return null;
@@ -242,16 +258,15 @@ export default function SplitRulesPage() {
   }, [salaryInput]);
 
   const previewQuery = useQuery({
-    queryKey: ['split-rules', 'preview', grossKobo ?? '', JSON.stringify(drafts ?? [])],
-    queryFn: () => api.previewRules(grossKobo as string, drafts as RuleDraft[]),
-    enabled: isSignedIn && grossKobo !== null && drafts !== null,
+    queryKey: ['split-rules', 'preview', grossKobo ?? '', JSON.stringify(previewDrafts ?? [])],
+    queryFn: () => api.previewRules(grossKobo as string, previewDrafts as RuleDraft[]),
+    enabled: isSignedIn && grossKobo !== null && previewDrafts !== null,
     retry: false,
     staleTime: 0,
   });
 
   const validationMessages = useMemo(() => {
     const messages: string[] = [];
-    if (rules.length === 0) messages.push('Add at least one rule to split your salary.');
     if (rules.length > MAX_RULES) {
       messages.push(`You can have at most ${String(MAX_RULES)} rules.`);
     }
@@ -264,14 +279,19 @@ export default function SplitRulesPage() {
   }, [rules.length, percentTotalBps]);
 
   const saveMutation = useMutation({
-    mutationFn: (input: RuleDraft[]) => api.replaceRules(input),
-    onSuccess: (saved) => {
+    mutationFn: ({ drafts }: SaveVariables) => api.replaceRules(drafts),
+    onSuccess: (saved, variables) => {
       setRules(fromServer(saved));
       setDirty(false);
       setFormError(null);
+      queryClient.setQueryData(['rules'], saved);
+      const activeCount = saved.filter((rule) => rule.enabled).length;
       toast({
-        title: 'Split rules saved',
-        description: `Your next salary will be split across ${String(saved.filter((rule) => rule.enabled).length)} active rule${saved.filter((rule) => rule.enabled).length === 1 ? '' : 's'}.`,
+        title: variables.removedRule ? 'Rule deleted' : 'Split rules saved',
+        description:
+          activeCount === 0
+            ? 'No active rules are saved, so salary credits will stay in your collection account.'
+            : `Your next salary will be split across ${String(activeCount)} active rule${activeCount === 1 ? '' : 's'}.`,
         variant: 'success',
       });
       void queryClient.invalidateQueries({ queryKey: ['rules'] });
@@ -281,9 +301,20 @@ export default function SplitRulesPage() {
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['transactions'] });
     },
-    onError: (error) => {
+    onError: (error, variables) => {
       const message = apiErrorMessage(error);
       setFormError(message);
+      if (variables?.removedRule) {
+        const { rule, index, wasDirty } = variables.removedRule;
+        setRules((current) => {
+          const restored = [...current];
+          restored.splice(Math.min(index, restored.length), 0, rule);
+          return restored;
+        });
+        setDirty(wasDirty);
+        toast({ title: 'Could not delete rule', description: message, variant: 'error' });
+        return;
+      }
       toast({ title: 'Could not save rules', description: message, variant: 'error' });
     },
   });
@@ -296,7 +327,7 @@ export default function SplitRulesPage() {
       return;
     }
     setFormError(null);
-    saveMutation.mutate(drafts);
+    saveMutation.mutate({ drafts });
   }
 
   const scheduleMutation = useMutation({
@@ -602,6 +633,7 @@ export default function SplitRulesPage() {
                             size="icon"
                             className="h-8 w-8 text-slate-600 hover:text-rose-600"
                             aria-label={`Remove ${rule.name.trim() || `rule ${String(index + 1)}`}`}
+                            disabled={saving}
                             onClick={() => removeRule(rule.key)}
                           >
                             <Trash2 aria-hidden="true" className="h-4 w-4" />
@@ -779,6 +811,11 @@ export default function SplitRulesPage() {
                   <p className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
                     <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" />
                     Fix the highlighted fields to see a live preview.
+                  </p>
+                ) : previewDrafts === null ? (
+                  <p className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                    <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-600" />
+                    Add a rule to see a live preview.
                   </p>
                 ) : grossKobo === null ? (
                   <p className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">

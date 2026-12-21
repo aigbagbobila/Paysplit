@@ -4,6 +4,7 @@ import {
   parseDestinationKey,
   destinationKey,
   toDraft,
+  toDrafts,
   ordinal,
   validateRule,
   type RuleForm,
@@ -78,6 +79,28 @@ describe('split rule builder', () => {
       beneficiaryId: 'ben-1',
       percentBps: 750,
     });
+  });
+
+  it('converts a whole form into drafts and allows an empty rule set', () => {
+    expect(toDrafts([])).toEqual([]);
+    const drafts = toDrafts([
+      baseRule(),
+      baseRule({ key: 'k2', kind: 'PERCENT', amount: '', percent: '10' }),
+    ]);
+    expect(drafts).toHaveLength(2);
+    expect(toDrafts([baseRule({ amount: '' })])).toBeNull();
+    expect(
+      toDrafts([
+        baseRule({ key: 'k1', kind: 'PERCENT', amount: '', percent: '60' }),
+        baseRule({ key: 'k2', kind: 'PERCENT', amount: '', percent: '50' }),
+      ]),
+    ).toBeNull();
+    expect(
+      toDrafts([
+        baseRule({ key: 'k1', kind: 'PERCENT', amount: '', percent: '60', enabled: false }),
+        baseRule({ key: 'k2', kind: 'PERCENT', amount: '', percent: '50' }),
+      ]),
+    ).toHaveLength(2);
   });
 
   it('returns null drafts for invalid form values', () => {

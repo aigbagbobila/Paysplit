@@ -94,6 +94,16 @@ describe('RulesService', () => {
     );
   });
 
+  it('clears every saved rule when the new rule set is empty', async () => {
+    await service.replace('user_1', { rules: [] });
+
+    expect(deleteMany).toHaveBeenCalledWith({ where: { userId: 'user_1' } });
+    expect(createMany).not.toHaveBeenCalled();
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'SPLIT_RULES_UPDATED', after: { count: 0 } }),
+    );
+  });
+
   it('rejects a destination the user does not own', async () => {
     findBeneficiaries.mockResolvedValue([]);
     await expect(service.replace('user_1', { rules: drafts })).rejects.toBeInstanceOf(

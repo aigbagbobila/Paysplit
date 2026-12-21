@@ -141,10 +141,12 @@ export class RulesService {
   }
 
   async replace(userId: string, input: ReplaceRulesInput): Promise<RuleView[]> {
-    const resolved = await this.resolve(userId, input.rules);
+    // An empty set is valid and clears every saved rule.
+    const resolved = input.rules.length === 0 ? [] : await this.resolve(userId, input.rules);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.splitRule.deleteMany({ where: { userId } });
+      if (resolved.length === 0) return;
       await tx.splitRule.createMany({
         data: resolved.map((rule) => ({
           userId,
@@ -174,8 +176,11 @@ export class RulesService {
     await this.notifications.notify({
       userId,
       type: 'RULE_CHANGED',
-      title: 'Split rules updated',
-      body: `Your next salary will be split across ${resolved.length} destination${resolved.length === 1 ? '' : 's'}.`,
+      title: resolved.length === 0 ? 'Split rules cleared' : 'Split rules updated',
+      body:
+        resolved.length === 0
+          ? 'No split rules are saved. Salary credits stay in your collection account until you add rules again.'
+          : `Your next salary will be split across ${resolved.length} destination${resolved.length === 1 ? '' : 's'}.`,
     });
 
     return this.list(userId);

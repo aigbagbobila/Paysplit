@@ -50,7 +50,7 @@ const ruleDraftSchema = z
 export type RuleDraft = z.infer<typeof ruleDraftSchema>;
 
 export const replaceRulesSchema = z.object({
-  rules: z.array(ruleDraftSchema).min(1).max(20),
+  rules: z.array(ruleDraftSchema).max(20),
 });
 
 export type ReplaceRulesInput = z.infer<typeof replaceRulesSchema>;

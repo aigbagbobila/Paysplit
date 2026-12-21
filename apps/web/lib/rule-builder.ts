@@ -152,6 +152,23 @@ export function toDraft(rule: RuleForm): RuleDraft | null {
   return { ...base, percentBps: bps };
 }
 
+export function toDrafts(rules: readonly RuleForm[]): RuleDraft[] | null {
+  if (rules.length > MAX_RULES) return null;
+  let percentTotalBps = 0;
+  const drafts: RuleDraft[] = [];
+  for (const rule of rules) {
+    if (Object.keys(validateRule(rule)).length > 0) return null;
+    if (rule.kind === 'PERCENT' && rule.enabled) {
+      percentTotalBps += bpsFromPercentInput(rule.percent) ?? 0;
+    }
+    const draft = toDraft(rule);
+    if (!draft) return null;
+    drafts.push(draft);
+  }
+  if (percentTotalBps > MAX_PERCENT_BPS) return null;
+  return drafts;
+}
+
 export function ordinal(day: number): string {
   if (day === 1 || day === 21) return 'st';
   if (day === 2 || day === 22) return 'nd';
