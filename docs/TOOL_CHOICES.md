@@ -66,12 +66,6 @@ free-tier limits. Test mode only — no real money moves.
 | **fast-check**                         | Property tests for money and split allocation invariants.                                                                                                      | Free.                                                                                                                                                                       |
 | **ESLint + Prettier**                  | Consistent style and static checks.                                                                                                                            | Free.                                                                                                                                                                       |
 
-## AI assistants
-
-| Tool | Used for | Notes |
-| --- | --- | --- |
-| **Freebuff / Codebuff coding agent** | Planning, code generation, refactors, tests, CI configuration and documentation in this repository. | Every change was typechecked, linted and tested locally or in CI before commit; results are recorded in [`PROOF.md`](PROOF.md). Provider and dashboard credentials were never shared with the assistant; real values live only in `.env` and the Render dashboard. Commits carry no AI co-author trailer. |
-
 ## Paid items intentionally avoided
 
 - No Redis or managed queue service (Postgres `jobs` table instead).

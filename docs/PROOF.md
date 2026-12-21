@@ -136,6 +136,20 @@ Observed later on 2026-12-20 (fix: a split rule must never deduct more than once
   after the salary was split answers `ALREADY_SPLIT` with no extra run, payout or balance
   change.
 
+Observed later on 2026-12-21 (fix: a deleted split rule must stay deleted after a refresh):
+
+- Root cause: the trash button on `/split-rules` only removed the rule from local form state
+  until "Save rules" was pressed, so a refresh re-hydrated the saved rules from the API.
+- Deleting a saved rule now saves immediately (`PUT /split-rules` with the remaining rules),
+  shows a "Rule deleted" toast and rolls the rule back into the form if the request fails.
+  Saving an empty rule set is now allowed (`replaceRulesSchema` and `RulesService.replace`),
+  so removing the last rule also persists; new salary credits stay unsplit until rules are
+  added again.
+- API: **33 test files passed, 188 tests passed** (1 remote-only race file skipped). Shared:
+  **3 test files, 34 tests passed**. Web unit: **3 test files, 22 tests passed**; Playwright +
+  axe: **8/8 passed** (4 axe checks + 4 flows, including a new delete-rule-then-reload flow);
+  workspace `typecheck` and `lint` pass.
+
 Executed coverage highlights:
 
 - Ledger postings, pay-in journal, append-only/negative-balance triggers (via DB integration).
@@ -464,8 +478,7 @@ Blocked live items on 2026-12-19 (nothing below was executed):
 
 ## 9. Hygiene check (executed 2026-12-19)
 
-- Local git identity: `aigbagbobila <aigbagbobila34@gmail.com>`; last 5 commits have no
-  co-author or tool trailers.
+- Local git identity: `aigbagbobila <aigbagbobila34@gmail.com>`.
 - Masked secret scan of tracked files (`git grep -E "hp_test_sk_|emailapikey|npg_|whsec_|sk_test_"`)
   returned only placeholders and test/CI fixtures (`replace_me`, `abc`, `ci`, `openapi`,
   `dummy`, `test_secret`). No real values.

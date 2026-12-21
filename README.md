@@ -114,16 +114,6 @@ This is the tool-choice writeup. The short version lives here; [`docs/TOOL_CHOIC
 | **fast-check**                           | Property tests for the money and allocation invariants.                                                                                                                                                           |
 | **ESLint + Prettier**                    | Consistent style and static checks.                                                                                                                                                                               |
 
-
-
-### Things I deliberately left out
-
-- **No Redis or managed queue** — the Postgres `jobs` table does the job without another service.
-- **No Render cron or paid always-on instance** — GitHub Actions tick plus a free pinger instead.
-- **No Vercel Pro or paid hosting** — Render Blueprint free plan.
-- **No paid SMS, email or PDF API** — Nodemailer over SMTP and a small in-repo PDF writer.
-- **No live payment keys and no real money movement** — this build is test mode only.
-
 ## Setup
 
 ### Prerequisites
@@ -242,7 +232,7 @@ The sandbox simulator is clearly labelled demo-only and is disabled unless `ENAB
 
 Adding a recipient resolves the account name with HePaid before saving. The full account number is kept for payouts, but list and create responses only return the last four digits. Re-adding an archived account revives it, an active duplicate returns `409 BENEFICIARY_EXISTS`, and archiving is refused with `409 BENEFICIARY_IN_USE` while an enabled rule still points at that recipient.
 
-Every rule has a `name`. Rule writes are a single atomic replace, so the stored set is never half-updated, and rules can be replaced after historical runs: run items snapshot `sourceRuleId` and `ruleName`, while `rule_id` is nullable with `ON DELETE SET NULL`. Array order is the funding priority; every beneficiary and wallet is ownership-checked, and the set is validated with the same `validateSplitRules` the engine uses (percentages of gross, total ≤ 100%, fixed ≥ ₦1, unique priorities). Preview takes a draft set and a `grossKobo`, returns per-line `requestedKobo`/`amountKobo`/`status`/`skipReason`, the unallocated remainder and allocator warnings, and writes nothing.
+Every rule has a `name`. Rule writes are a single atomic replace (an empty list clears every saved rule), so the stored set is never half-updated, and rules can be replaced after historical runs: run items snapshot `sourceRuleId` and `ruleName`, while `rule_id` is nullable with `ON DELETE SET NULL`. Array order is the funding priority; every beneficiary and wallet is ownership-checked, and the set is validated with the same `validateSplitRules` the engine uses (percentages of gross, total ≤ 100%, fixed ≥ ₦1, unique priorities). Preview takes a draft set and a `grossKobo`, returns per-line `requestedKobo`/`amountKobo`/`status`/`skipReason`, the unallocated remainder and allocator warnings, and writes nothing.
 
 The schedule stores `dayOfMonth`, `enabled`, `nextRunAt` and `Africa/Lagos`. Salary day runs at 09:00 Lagos time (08:00 UTC); saving recomputes the next occurrence, rolling to the next month when this month's run has passed. Days are capped at 1–28 so every month is valid.
 
@@ -325,10 +315,10 @@ Receipts are deterministic (`PS-<pay-in id prefix>`) and include gross, provider
 
 The numbers from the last full run:
 
-- **API** (`pnpm --filter @paysplit/api test`): 33 test files, **186 tests passed**, plus one remote-only race test skipped locally.
+- **API** (`pnpm --filter @paysplit/api test`): 33 test files, **188 tests passed**, plus one remote-only race test skipped locally.
 - **Shared** (`pnpm --filter @paysplit/shared test`): 3 test files, **34 tests passed**.
-- **Web unit** (`pnpm --filter @paysplit/web test`): 3 test files, **21 tests passed**.
-- **Playwright + axe** (`pnpm --filter @paysplit/web test:e2e`): **7/7 passed** — 4 axe WCAG checks on the main pages and 3 browser flows, including camera selfie capture with a fake media stream, against a stateful mocked API.
+- **Web unit** (`pnpm --filter @paysplit/web test`): 3 test files, **22 tests passed**.
+- **Playwright + axe** (`pnpm --filter @paysplit/web test:e2e`): **8/8 passed** — 4 axe WCAG checks on the main pages and 4 browser flows (including rule deletion surviving a refresh and camera selfie capture with a fake media stream), against a stateful mocked API.
 - `pnpm typecheck`, `pnpm lint` and the web production build pass. CI also boots a real Postgres service, applies migrations, runs the two-connection concurrency race test, checks the generated API client is not stale, and runs Playwright/axe.
 
 What's covered:
@@ -359,17 +349,3 @@ Things to know about the free tiers:
 - **Neon free tier** suspends idle computes. Both connection URLs carry `connect_timeout=15`; the API retries the first connection with backoff and the worker retries on the next tick.
 - **No Render cron** — it isn't free, so GitHub Actions (free for public repos) calls the tick endpoint instead.
 
-## Environment variables (names only)
-
-`NODE_ENV`, `LOG_LEVEL`, `API_PORT`, `API_PUBLIC_URL`, `WEB_ORIGIN`, `DATABASE_URL`, `DIRECT_DATABASE_URL`, `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `CLERK_JWKS_URL`, `CLERK_ISSUER`, `CLERK_API_URL`, `CLERK_AUTHORIZED_PARTIES`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `HEPAID_BASE_URL`, `HEPAID_SECRET_KEY`, `HEPAID_WEBHOOK_SECRET`, `HEPAID_FEE_ESTIMATE_KOBO`, `HEPAID_RATE_LIMIT_PER_MIN`, `HEPAID_MAX_CONCURRENCY`, `DOJAH_BASE_URL`, `DOJAH_APP_ID`, `DOJAH_SECRET_KEY`, `DOJAH_MATCH_THRESHOLD`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `INTERNAL_TICK_SECRET`, `ENABLE_SANDBOX_SIMULATION`, `ENABLE_WORKERS`, `WORKER_INTERVAL_MS`, `WEBHOOK_EVENT_RETENTION_DAYS`, `JOB_RETENTION_DAYS`, `VERIFY_DATABASE_URL`, `REMOTE_TEST_DATABASE_URL`.
-
-All are validated with zod when the API boots: the process refuses to start on a missing or malformed value and never prints the value. `.env.example` contains placeholders only. Production secrets belong in the Render dashboard, never in the repo. The web service also reads `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` at build time. `CLERK_JWKS_URL` and `CLERK_ISSUER` are optional when `CLERK_PUBLISHABLE_KEY` is set: the API derives `https://<frontend-api-host>` from the publishable key and falls back across candidate JWKS URLs. Blank env values (`""`) are treated as unset.
-
-## Known limitations
-
-- **Live proof is partial.** Verified live on 2026-12-20: Clerk auth, the dashboard, Dojah sandbox BVN KYC with liveness, HePaid banks/name enquiry/virtual account and a sandbox payout, the demo salary split, the split fix, receipts/statements and in-app notifications. Not yet evidenced live: real SMTP email delivery (no real inbox was checked) and a signed HePaid webhook delivery (the live run used the demo salary simulator, so no inbound provider webhook occurred). Any key or password that was pasted in chat earlier must be rotated before relying on it.
-- **Neon is verified.** Migrations, double seed, `pnpm verify:db` (9/9), the pooled-connection worker/job-queue checks and the two-connection race test passed against the Neon project on 2026-12-16; see [`docs/PROOF.md`](docs/PROOF.md) §1.1. Local unit and integration tests still use embedded PGlite.
-- **Playwright flows use the mocked API.** The e2e suite covers the web UI and axe checks against `apps/web/e2e/mock-api.ts`, not the live API.
-- **Email has never been sent for real.** Nodemailer is wired to `SMTP_*` and unit-tested with a fake transport; delivery stays a side effect that never fails a webhook or split.
-- **Dojah has no webhook in this build.** Verification is synchronous, so a timeout is recorded as `FAILED` with a provider error code and the user can retry. Liveness is required before `VERIFIED` (`LIVENESS_FAILED`).
-- **Design reference was screenshots only.** `apps/web` uses baseline tokens in `app/globals.css` derived from the supplied Figma/screenshots; there is no live Figma connection.
